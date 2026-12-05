@@ -5,6 +5,18 @@ from django.conf import settings
 from django.views.decorators.debug import sensitive_variables
 
 
+def provider_prefix(family_id):
+    return f"family-trunk-{family_id}-"
+
+
+def provider_name(family_id, account_id):
+    return f"{provider_prefix(family_id)}{account_id}"
+
+
+def provider_context(family_id):
+    return f"byop-inbound-{family_id}"
+
+
 @dataclass(frozen=True)
 class FamilyTrunk:
     account_id: int
@@ -34,11 +46,11 @@ class FamilyTrunk:
 
     @property
     def name(self):
-        return f"family-trunk-{self.account_id}"
+        return provider_name(self.family_id, self.account_id)
 
     @property
     def context(self):
-        return f"byop-inbound-{self.account_id}"
+        return provider_context(self.family_id)
 
     @property
     def caller_id(self):

@@ -118,7 +118,7 @@ class FamilyVoipTests(TestCase):
         config = build_asterisk_configuration()
         dialplan = renderer.render_extensions(config)
         for i, account in enumerate(accounts, 1):
-            trunk = f"family-trunk-{account.pk}"
+            trunk = f"family-trunk-{account.family_id}-{account.pk}"
             phone = dialplan.split(f"[frontporch-desk-{i}]\n")[1].split("\n[")[0]
             self.assertIn(
                 f"exten => 911,1,Set(CALLERID(num)=202555019{i})\n same => n,Dial(PJSIP/911@{trunk})\n same => n,Hangup()",
@@ -126,9 +126,9 @@ class FamilyVoipTests(TestCase):
             )
             self.assertIn(f"Set(CALLERID(num)=202555010{i})", phone)
             self.assertIn(f"Dial(PJSIP/1202555011{i}@{trunk}", phone)
-            incoming = dialplan.split(f"[byop-inbound-{account.pk}]\n")[1].split("\n[")[
-                0
-            ]
+            incoming = dialplan.split(f"[byop-inbound-{account.family_id}]\n")[1].split(
+                "\n["
+            )[0]
             self.assertIn(f"Dial(PJSIP/desk-{i}", incoming)
             self.assertNotIn(f"Dial(PJSIP/desk-{3 - i}", incoming)
             self.assertNotIn(f"1202555010{3 - i},1,", incoming)
@@ -141,12 +141,17 @@ class FamilyVoipTests(TestCase):
 
         self.client.post(self.url, {"action": "disconnect", "revision": accounts[1].pk})
         remaining = renderer.render_extensions(build_asterisk_configuration())
-        self.assertNotIn(f"@family-trunk-{accounts[1].pk}", remaining)
+        self.assertNotIn(
+            f"@family-trunk-{accounts[1].family_id}-{accounts[1].pk}", remaining
+        )
         self.assertIn(
             "exten => 911,1,Hangup(21)",
             remaining.split("[frontporch-desk-2]")[1].split("\n[")[0],
         )
-        self.assertIn(f"PJSIP/911@family-trunk-{accounts[0].pk}", remaining)
+        self.assertIn(
+            f"PJSIP/911@family-trunk-{accounts[0].family_id}-{accounts[0].pk}",
+            remaining,
+        )
 
     def test_registration_alone_never_enables_emergency_calls(self):
         self.submit()
@@ -190,7 +195,7 @@ class FamilyVoipTests(TestCase):
                 AsteriskManagerCommandResult(
                     "",
                     {
-                        "Output": f"family-trunk-{account.pk}/sip:{account.server} family-trunk-{account.pk} {state}"
+                        "Output": f"family-trunk-{account.family_id}-{account.pk}/sip:{account.server} family-trunk-{account.family_id}-{account.pk} {state}"
                     },
                 )
             ]
@@ -221,10 +226,12 @@ class FamilyVoipTests(TestCase):
             return AsteriskManagerCommandResult("", {"Output": output})
 
         removed_context = result(
-            f"There is no existence of 'byop-inbound-{original.pk}' context"
+            f"There is no existence of 'byop-inbound-{original.family_id}' context"
         )
         manager.return_value.run_cli_commands.return_value = [
-            result(f"family-trunk-{original.pk}/sip:test fake Registered"),
+            result(
+                f"family-trunk-{original.family_id}-{original.pk}/sip:test fake Registered"
+            ),
             removed_context,
         ]
         self.assertContains(self.client.get(self.url), "Removal pending on the PBX")
@@ -240,3 +247,19 @@ class FamilyVoipTests(TestCase):
         self.assertEqual(registration_status(original), "Disconnected")
         with self.assertRaises(CommandError):
             call_command("verify_family_voip", str(original.pk), "number")
+
+        self.submit(revision=original.pk)
+        replacement = self.account(1)
+        self.assertNotEqual(replacement.pk, original.pk)
+        stale = result(
+            f"family-trunk-{original.family_id}-{original.pk}/sip:test stale Registered"
+        )
+        manager.return_value.run_cli_commands.return_value = [stale]
+        self.assertEqual(
+            registration_status(replacement),
+            "Previous account still present on the PBX",
+        )
+        self.client.post(self.url, {"action": "disconnect", "revision": replacement.pk})
+        replacement.refresh_from_db()
+        manager.return_value.run_cli_commands.return_value = [stale, removed_context]
+        self.assertEqual(registration_status(replacement), "Removal pending on the PBX")

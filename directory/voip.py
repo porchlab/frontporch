@@ -16,6 +16,7 @@ from django.views.decorators.http import require_http_methods
 
 from .asterisk.ami import AsteriskManagerError
 from .asterisk.apply import manager_client
+from .asterisk.family_trunk import provider_context, provider_name, provider_prefix
 from .models import ExternalPhoneNumber, Family, FamilyVoipAccount, Parent
 from .services import record_activity
 from .views import _require_parent
@@ -77,25 +78,34 @@ def registration_status(account):
     try:
         commands = ["pjsip show registrations"]
         if account.disconnected_at:
-            commands.append(f"dialplan show byop-inbound-{account.pk}")
+            commands.append(f"dialplan show {provider_context(account.family_id)}")
         result, *contexts = manager_client().run_cli_commands(tuple(commands))
     except (OSError, AsteriskManagerError, ImproperlyConfigured):
         return "Registration status unavailable"
-    name = f"family-trunk-{account.pk}"
+    # A failed reload during replacement can leave an older revision live.
+    # Inspect all registrations in this household even after several updates.
+    prefix = provider_prefix(account.family_id)
+    name = provider_name(account.family_id, account.pk)
+    state = "Registration not found"
     for line in result.output.splitlines():
         fields = line.split()
-        if len(fields) >= 3 and fields[0].partition("/")[0] == name:
-            if account.disconnected_at:
-                return "Removal pending on the PBX"
-            return "Registered" if fields[2] == "Registered" else "Not registered"
+        if len(fields) < 3 or not fields[0].startswith(prefix):
+            continue
+        if account.disconnected_at:
+            return "Removal pending on the PBX"
+        if fields[0].partition("/")[0] != name:
+            return "Previous account still present on the PBX"
+        state = "Registered" if fields[2] == "Registered" else "Not registered"
     if account.disconnected_at:
-        absent = f"There is no existence of 'byop-inbound-{account.pk}' context"
+        absent = (
+            f"There is no existence of '{provider_context(account.family_id)}' context"
+        )
         if (
             "Objects found:" in result.output or "No objects found" in result.output
         ) and absent in contexts[0].output:
             return "Disconnected"
         return "Removal pending or unverified on the PBX"
-    return "Registration not found"
+    return state
 
 
 @login_required
