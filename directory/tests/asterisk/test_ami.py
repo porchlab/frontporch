@@ -183,7 +183,7 @@ class RenderAsteriskConfigReloadTests(SimpleTestCase):
             )
 
         client_class.return_value.run_cli_commands.assert_called_once_with(
-            ("module reload res_pjsip.so", "dialplan reload"),
+            ("module reload res_pjsip.so", "module reload res_pjsip_outbound_registration.so", "dialplan reload"),
         )
         self.assertIn("reloaded Asterisk PJSIP and dialplan through AMI", output.getvalue())
 

@@ -1,5 +1,6 @@
 from django.conf import settings
 from directory.services import shortcut_destination_allowed
+from .family_trunk import FamilyTrunk
 from .menus import external_caller_menu_shortcuts
 
 from .domain import (
@@ -36,6 +37,7 @@ from directory.models import (
     ExternalContactPermission,
     ExternalNumberExtension,
     FamilyContact,
+    FamilyVoipAccount,
     Parent,
     PublicPhoneNumber,
 )
@@ -226,6 +228,18 @@ def build_asterisk_configuration():
         for number in PublicPhoneNumber.objects.filter(is_active=True).order_by(
             "normalized_number", "id"
         )
+    )
+    device_usernames = {endpoint.username for endpoint in endpoints}
+    family_trunks = tuple(
+        FamilyTrunk.from_account(account)
+        for account in FamilyVoipAccount.objects.order_by("pk")
+        if f"family-trunk-{account.pk}" not in device_usernames
+    )
+    # Negative keys distinguish provider accounts from legacy PublicPhoneNumber
+    # rows in the permission builder and the generated restricted menu names.
+    public_inbound_numbers += tuple(
+        PublicInboundNumber(-trunk.account_id, trunk.public_number, "Family VoIP", trunk.family_id)
+        for trunk in family_trunks if trunk.verified
     )
     public_inbound_numbers_by_family_id = {}
     shared_public_inbound_numbers = []
@@ -695,6 +709,7 @@ def build_asterisk_configuration():
 
     return AsteriskConfiguration(
         endpoints=endpoints,
+        family_trunks=family_trunks,
         landline_endpoints=landline_endpoints,
         outbound_caller_id=settings.ASTERISK_OUTBOUND_CALLER_ID,
         public_inbound_numbers=public_inbound_numbers,

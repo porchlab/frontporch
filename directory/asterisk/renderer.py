@@ -1,4 +1,6 @@
+from dataclasses import replace
 import os
+from django.conf import settings
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from frontporch.vpn_config import private_address
@@ -44,6 +46,9 @@ class AsteriskConfigRenderer:
                 ]
             )
 
+        for trunk in configuration.family_trunks:
+            lines.extend(trunk.pjsip_lines())
+
         return "\n".join(lines).rstrip() + "\n"
 
     def render_extensions(self, configuration):
@@ -69,8 +74,20 @@ class AsteriskConfigRenderer:
 
         lines = [GENERATED_HEADER.rstrip(), ""]
 
+        trunks = {trunk.family_id: trunk for trunk in configuration.family_trunks if trunk.verified}
         for endpoint in configuration.endpoints:
+            trunk = trunks.get(endpoint.family_id)
+            trunk_name = trunk.name if trunk else "voipms-endpoint"
+            caller_id = trunk.caller_id if trunk else configuration.outbound_caller_id
             lines.append(f"[{endpoint.context_name}]")
+            if trunk and trunk.emergency_number:
+                lines.extend([
+                    f"exten => 911,1,Set(CALLERID(num)={trunk.emergency_number.removeprefix('+1')})",
+                    f" same => n,Dial(PJSIP/911@{trunk.name})",
+                    " same => n,Hangup()", "",
+                ])
+            else:
+                lines.extend(["exten => 911,1,Hangup(21)", ""])
             lines.append("include => frontporch-diagnostics")
             lines.append("")
             lines.extend(
@@ -81,7 +98,7 @@ class AsteriskConfigRenderer:
             )
             for conference in conferences_by_child_id.get(endpoint.child_id, ()):
                 lines.extend(
-                    self._render_conference_entry(conference, endpoint)
+                    self._render_conference_entry(conference, endpoint, family_routing=bool(trunks))
                 )
             shortcut_groups = _group_rules_by_value(
                 shortcut_rules_by_context.get(endpoint.context_name, []),
@@ -91,7 +108,7 @@ class AsteriskConfigRenderer:
                 lines.extend(
                     self._render_shortcut_rules(
                         shortcut_rules,
-                        outbound_caller_id=configuration.outbound_caller_id,
+                        outbound_caller_id=caller_id, trunk_name=trunk_name, family_routing=bool(trunks),
                     )
                 )
             target_groups = _group_rules_by_value(
@@ -99,12 +116,15 @@ class AsteriskConfigRenderer:
                 lambda rule: rule.dialed_extension,
             )
             for dialed_extension, target_rules in target_groups.items():
+                if dialed_extension == "911":
+                    continue
                 targets = _unique_targets(target_rules)
                 target = targets[0]
                 lines.extend(
                     self._render_call_lines(
                         f"exten => {dialed_extension},1,",
                         source_endpoint=target_rules[0].source_endpoint,
+                        trunk_name=trunk_name,
                         target_endpoints=targets,
                         outbound_caller_id=self._outbound_caller_id_for_target(
                             next(
@@ -115,7 +135,7 @@ class AsteriskConfigRenderer:
                                 ),
                                 target,
                             ),
-                            configuration.outbound_caller_id,
+                            caller_id,
                         ),
                     )
                 )
@@ -124,8 +144,8 @@ class AsteriskConfigRenderer:
                     self._render_call_lines(
                         f"exten => {rule.dialed_extension},1,",
                         source_endpoint=rule.source_endpoint,
-                        dial_target=f"PJSIP/{rule.outbound_number}@voipms-endpoint",
-                        outbound_caller_id=configuration.outbound_caller_id,
+                        dial_target=f"PJSIP/{rule.outbound_number}@{trunk_name}",
+                        outbound_caller_id=caller_id, trunk_name=trunk_name,
                     )
                 )
             lines.extend(
@@ -136,26 +156,36 @@ class AsteriskConfigRenderer:
             )
 
         lines.extend(self._render_blackout_context())
-        if configuration.outbound_caller_id:
-            lines.extend(self._render_outbound_caller_id_context())
-        lines.extend(self._render_public_inbound_context(configuration))
+        if configuration.outbound_caller_id or trunks:
+            lines.extend(self._render_outbound_caller_id_context(trunks.values()))
+        legacy = tuple(number for number in configuration.public_inbound_numbers if number.public_phone_number_id > 0)
+        lines.extend(self._render_public_inbound_context(replace(configuration, public_inbound_numbers=legacy)))
+        for trunk in configuration.family_trunks:
+            numbers = tuple(number for number in configuration.public_inbound_numbers
+                            if number.public_phone_number_id == -trunk.account_id)
+            lines.extend(self._render_public_inbound_context(
+                replace(configuration, public_inbound_numbers=numbers, outbound_caller_id=trunk.caller_id),
+                inbound_context_name=trunk.context, trunk_name=trunk.name,
+            ))
         lines.extend(self._render_conference_contexts(configuration))
         lines.extend(self._render_conference_redial_context())
 
         return "\n".join(lines).rstrip() + "\n"
 
-    def _render_shortcut_rules(self, rules, outbound_caller_id=""):
+    def _render_shortcut_rules(self, rules, outbound_caller_id="", trunk_name="voipms-endpoint", family_routing=False):
         rule = rules[0]
+        if rule.target_extension == "911":
+            return []
         if rule.target_extension:
             return [f"exten => {rule.digits},1,Goto({rule.target_extension},1)", ""]
         if rule.is_conference:
             return self._render_conference_entry(
                 rule.conference_route,
                 rule.source_endpoint,
-                dialed_extension=rule.digits,
+                dialed_extension=rule.digits, family_routing=family_routing,
             )
         if rule.is_external:
-            dial_target = f"PJSIP/{rule.outbound_number}@voipms-endpoint"
+            dial_target = f"PJSIP/{rule.outbound_number}@{trunk_name}"
             target_endpoint = None
             target_endpoints = ()
             caller_id = outbound_caller_id
@@ -173,7 +203,7 @@ class AsteriskConfigRenderer:
             target_endpoint=target_endpoint,
             target_endpoints=target_endpoints,
             dial_target=dial_target,
-            outbound_caller_id=caller_id,
+            outbound_caller_id=caller_id, trunk_name=trunk_name,
         )
 
     def _render_call_lines(
@@ -185,14 +215,15 @@ class AsteriskConfigRenderer:
         dial_target=None,
         outbound_caller_id="",
         generate_ringback=False,
+        trunk_name="voipms-endpoint",
     ):
         if target_endpoints:
             target_endpoint = target_endpoints[0]
         if dial_target is None:
             dial_target = (
-                "&".join(endpoint.dial_target for endpoint in target_endpoints)
+                "&".join(_dial_target(endpoint, trunk_name) for endpoint in target_endpoints)
                 if target_endpoints
-                else target_endpoint.dial_target
+                else _dial_target(target_endpoint, trunk_name)
             )
 
         blackout_checks = self._call_blackout_checks(source_endpoint, target_endpoint)
@@ -231,16 +262,16 @@ class AsteriskConfigRenderer:
             return outbound_caller_id
         return ""
 
-    def _render_outbound_caller_id_context(self):
+    def _render_outbound_caller_id_context(self, trunks):
         # On a called PJSIP channel, CONNECTEDLINE is the identity sent to the
         # remote phone; CALLERID describes that remote phone instead. The `i`
         # option updates the pending INVITE without sending a separate update.
+        names = ["voipms-endpoint", *(trunk.name for trunk in trunks)]
+        condition = " | ".join(f'"${{CHANNEL(endpoint)}}" = "{name}"' for name in names)
         return [
             "[frontporch-outbound-caller-id]",
-            'exten => s,1,ExecIf($["${CHANNEL(endpoint)}" = "voipms-endpoint"]'
-            "?Set(CONNECTEDLINE(num,i)=${ARG1}))",
-            " same => n,Return()",
-            "",
+            f"exten => s,1,ExecIf($[{condition}]?Set(CONNECTEDLINE(num,i)=${{ARG1}}))",
+            " same => n,Return()", "",
         ]
 
     def _call_blackout_checks(self, source_endpoint=None, target_endpoint=None):
@@ -285,6 +316,7 @@ class AsteriskConfigRenderer:
         conference,
         source_endpoint,
         dialed_extension=None,
+        family_routing=False,
     ):
         member = conference.member_for_child(source_endpoint.child_id)
         if member is None:
@@ -324,6 +356,10 @@ class AsteriskConfigRenderer:
                 ),
             ]
         )
+        option = "a"
+        if family_routing:
+            lines.append(f" same => n,Set(FRONTPORCH_ORIGIN_FAMILY={source_endpoint.family_id})")
+            option += f"v(__FRONTPORCH_ORIGIN_FAMILY={source_endpoint.family_id})"
         for target_member in conference.members:
             if target_member.child_id == member.child_id or not target_member.endpoints:
                 continue
@@ -333,7 +369,7 @@ class AsteriskConfigRenderer:
                     "Originate("
                     f"Local/{target_member.child_id}@{conference.ring_context_name}/n,"
                     f"exten,{conference.join_context_name},{target_member.child_id},1,"
-                    f"{conference.ring_timeout_seconds},a))"
+                    f"{conference.ring_timeout_seconds},{option}))"
                 )
             )
         lines.extend(
@@ -354,6 +390,8 @@ class AsteriskConfigRenderer:
 
     def _render_conference_contexts(self, configuration):
         lines = []
+        trunks = [trunk for trunk in configuration.family_trunks if trunk.verified]
+        retry_options = "av(__FRONTPORCH_ORIGIN_FAMILY=${FRONTPORCH_ORIGIN_FAMILY})" if trunks else "a"
         for conference in configuration.conference_routes:
             lines.append(f"[{conference.ring_context_name}]")
             for member in conference.members:
@@ -377,17 +415,21 @@ class AsteriskConfigRenderer:
                     f" same => n,{application}"
                     for application in self._call_blackout_checks(None, target)
                 )
-                if configuration.outbound_caller_id and any(
-                    hasattr(endpoint, "child_landline_id")
-                    for endpoint in member.endpoints
-                ):
-                    lines.append(
-                        " same => n,Set(CALLERID(num)="
-                        f"{configuration.outbound_caller_id})"
-                    )
-                dial_targets = "&".join(
-                    endpoint.dial_target for endpoint in member.endpoints
-                )
+                has_landline = any(hasattr(endpoint, "child_landline_id") for endpoint in member.endpoints)
+                trunk_name = "voipms-endpoint"
+                if has_landline:
+                    if configuration.outbound_caller_id:
+                        lines.append(f" same => n,Set(CALLERID(num)={configuration.outbound_caller_id})")
+                    if trunks:
+                        lines.append(" same => n,Set(FRONTPORCH_RING_TRUNK=voipms-endpoint)")
+                        for trunk in trunks:
+                            origin = f'$["${{FRONTPORCH_ORIGIN_FAMILY}}" = "{trunk.family_id}"]'
+                            lines.extend([
+                                f" same => n,ExecIf({origin}?Set(FRONTPORCH_RING_TRUNK={trunk.name}))",
+                                f" same => n,ExecIf({origin}?Set(CALLERID(num)={trunk.caller_id}))",
+                            ])
+                        trunk_name = "${FRONTPORCH_RING_TRUNK}"
+                dial_targets = "&".join(_dial_target(endpoint, trunk_name) for endpoint in member.endpoints)
                 lines.extend(
                     [
                         f" same => n,Dial({dial_targets},{conference.ring_timeout_seconds})",
@@ -407,6 +449,7 @@ class AsteriskConfigRenderer:
                             f"exten => {member.child_id},1,"
                             f"Set(FRONTPORCH_CONFERENCE_ID={conference.conference_group_id})"
                         ),
+                        *([f" same => n,Set(FRONTPORCH_ORIGIN_FAMILY={member.endpoints[0].family_id})"] if trunks else []),
                         (
                             " same => n,Set(GROUP(frontporch-conference-session)="
                             f"{conference.session_group_name})"
@@ -442,7 +485,7 @@ class AsteriskConfigRenderer:
                                 " same => n,Originate("
                                 f"Local/{member.child_id}@{conference.ring_context_name}/n,"
                                 f"exten,{conference.join_context_name},{member.child_id},1,"
-                                f"{conference.ring_timeout_seconds},a)"
+                                f"{conference.ring_timeout_seconds},{retry_options})"
                             ),
                             " same => n,Playback(beep)",
                             " same => n,NoOp(Returning to conference)",
@@ -485,13 +528,8 @@ class AsteriskConfigRenderer:
             "",
         ]
 
-    def _render_public_inbound_context(self, configuration):
-        inbound_context_name = "frontporch-public-inbound"
-        if configuration.public_inbound_numbers:
-            inbound_context_name = configuration.public_inbound_numbers[
-                0
-            ].inbound_context_name
-
+    def _render_public_inbound_context(self, configuration, inbound_context_name="frontporch-public-inbound",
+                                       trunk_name="voipms-endpoint"):
         inbound_rules_by_public_number_id = {}
         for rule in configuration.inbound_external_caller_rules:
             inbound_rules_by_public_number_id.setdefault(
@@ -598,7 +636,7 @@ class AsteriskConfigRenderer:
                             label,
                             targets,
                             configuration.outbound_caller_id,
-                            generate_ringback=True,
+                            generate_ringback=True, trunk_name=trunk_name,
                         )
                     )
                 else:
@@ -649,7 +687,7 @@ class AsteriskConfigRenderer:
                         self._render_labeled_target_call(
                             label,
                             targets,
-                            configuration.outbound_caller_id,
+                            configuration.outbound_caller_id, trunk_name=trunk_name,
                         )
                     )
                 else:
@@ -747,7 +785,7 @@ class AsteriskConfigRenderer:
                             targets[0],
                             configuration.outbound_caller_id,
                         ),
-                        generate_ringback=True,
+                        generate_ringback=True, trunk_name=trunk_name,
                     )
                 )
             for extension, target_rules in target_groups.items():
@@ -760,7 +798,7 @@ class AsteriskConfigRenderer:
                             targets[0],
                             configuration.outbound_caller_id,
                         ),
-                        generate_ringback=True,
+                        generate_ringback=True, trunk_name=trunk_name,
                     )
                 )
             if caller_endpoint is not None:
@@ -769,7 +807,7 @@ class AsteriskConfigRenderer:
                     (),
                 ):
                     lines.extend(
-                        self._render_conference_entry(conference, caller_endpoint)
+                        self._render_conference_entry(conference, caller_endpoint, family_routing=bool(configuration.family_trunks))
                     )
             lines.extend(self._render_spoken_menu_retry_rules())
 
@@ -825,6 +863,7 @@ class AsteriskConfigRenderer:
         target_endpoints,
         outbound_caller_id="",
         generate_ringback=False,
+        trunk_name="voipms-endpoint",
     ):
         return self._render_call_lines(
             f" same => n({label}),",
@@ -833,7 +872,7 @@ class AsteriskConfigRenderer:
                 target_endpoints[0],
                 outbound_caller_id,
             ),
-            generate_ringback=generate_ringback,
+            generate_ringback=generate_ringback, trunk_name=trunk_name,
         )
 
     def render_files(self, configuration):
@@ -849,12 +888,13 @@ class AsteriskConfigRenderer:
         written = []
         for filename, content in self.render_files(configuration).items():
             destination = output_path / filename
-            _atomic_write(destination, content)
+            private = filename == PJSIP_FILENAME and bool(configuration.family_trunks)
+            _atomic_write(destination, content, private=private)
             written.append(destination)
         return tuple(written)
 
 
-def _atomic_write(destination, content):
+def _atomic_write(destination, content, private=False):
     destination = Path(destination)
     with NamedTemporaryFile(
         "w",
@@ -865,8 +905,21 @@ def _atomic_write(destination, content):
         temporary.write(content)
         temporary_path = Path(temporary.name)
 
-    os.chmod(temporary_path, 0o644)
-    os.replace(temporary_path, destination)
+    try:
+        if private and settings.VOIP_PBX_GID is not None:
+            os.chown(temporary_path, -1, int(settings.VOIP_PBX_GID))
+            os.chmod(temporary_path, 0o640)
+        elif not private:
+            os.chmod(temporary_path, 0o644)
+        os.replace(temporary_path, destination)
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+
+def _dial_target(endpoint, trunk_name):
+    if hasattr(endpoint, "normalized_number"):
+        return f"PJSIP/{endpoint.normalized_number.removeprefix('+')}@{trunk_name}"
+    return endpoint.dial_target
 
 
 def _endpoint_sort_identity(endpoint):
