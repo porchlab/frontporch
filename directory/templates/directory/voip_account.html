@@ -4,13 +4,13 @@
     <section class="panel settings-panel">
         <h2>Your connection</h2>
         <p>SIP registration · {{ registration }}</p>
-        <p>Public number · {% if account.number_verified_at %}{{ account.public_number }} verified {{ account.number_verified_at|date:"M j, Y" }}{% elif account %}Awaiting verification{% else %}Disconnected{% endif %}</p>
+        <p>Public number · {% if account.number_verified_at %}{{ account.public_number }} verified {{ account.number_verified_at|date:"M j, Y" }}{% elif account.disconnected_at %}Removal requested{% elif account %}Awaiting verification{% else %}No number configured{% endif %}</p>
         <p>U.S. E911 · {% if account.emergency_verified_at %}Provider activation confirmed {{ account.emergency_verified_at|date:"M j, Y" }} for {{ account.emergency_number }}{% else %}Unverified. Use another phone for emergencies.{% endif %}</p>
         {% if account %}
             <p>Account reference {{ account.pk }}</p>
             <form method="post">{% csrf_token %}
                 <input type="hidden" name="revision" value="{{ account.pk }}">
-                <button class="button secondary" name="action" value="disconnect">Disconnect account</button>
+                <button class="button secondary" name="action" value="disconnect">{% if account.disconnected_at %}Retry removal{% else %}Disconnect account{% endif %}</button>
             </form>
         {% endif %}
     </section>
@@ -26,7 +26,7 @@
         <form method="post">{% csrf_token %}
             <input type="hidden" name="revision" value="{{ account.pk|default:'' }}">
             {% include "directory/fields.html" with form=form %}
-            {% if account %}<p>Saving replaces this connection and clears both verifications.</p>{% endif %}
+            {% if account and not account.disconnected_at %}<p>Saving replaces this connection and clears both verifications.</p>{% endif %}
             <button class="button">Save account</button>
         </form>
         {% else %}<p>Your operator must enable provider account setup first.</p>{% endif %}

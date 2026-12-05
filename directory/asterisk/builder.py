@@ -232,7 +232,7 @@ def build_asterisk_configuration():
     device_usernames = {endpoint.username for endpoint in endpoints}
     family_trunks = tuple(
         FamilyTrunk.from_account(account)
-        for account in FamilyVoipAccount.objects.order_by("pk")
+        for account in FamilyVoipAccount.objects.filter(disconnected_at=None).order_by("pk")
         if f"family-trunk-{account.pk}" not in device_usernames
     )
     # Negative keys distinguish provider accounts from legacy PublicPhoneNumber

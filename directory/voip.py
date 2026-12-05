@@ -8,6 +8,7 @@ from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
@@ -64,7 +65,7 @@ def _us_number(value):
 
 def registration_status(account):
     if not account:
-        return "Disconnected"
+        return "No account configured"
     if not all(
         (
             settings.ASTERISK_AMI_HOST,
@@ -74,14 +75,26 @@ def registration_status(account):
     ):
         return "Registration status unavailable"
     try:
-        (result,) = manager_client().run_cli_commands(("pjsip show registrations",))
+        commands = ["pjsip show registrations"]
+        if account.disconnected_at:
+            commands.append(f"dialplan show byop-inbound-{account.pk}")
+        result, *contexts = manager_client().run_cli_commands(tuple(commands))
     except (OSError, AsteriskManagerError, ImproperlyConfigured):
         return "Registration status unavailable"
-    name = f"family-trunk-{account.pk}/sip:{account.server}"
+    name = f"family-trunk-{account.pk}"
     for line in result.output.splitlines():
         fields = line.split()
-        if len(fields) >= 3 and fields[0] == name:
+        if len(fields) >= 3 and fields[0].partition("/")[0] == name:
+            if account.disconnected_at:
+                return "Removal pending on the PBX"
             return "Registered" if fields[2] == "Registered" else "Not registered"
+    if account.disconnected_at:
+        absent = f"There is no existence of 'byop-inbound-{account.pk}' context"
+        if (
+            "Objects found:" in result.output or "No objects found" in result.output
+        ) and absent in contexts[0].output:
+            return "Disconnected"
+        return "Removal pending or unverified on the PBX"
     return "Registration not found"
 
 
@@ -93,7 +106,7 @@ def account_settings(request):
     parent = _require_parent(request)
     form = AccountForm(request.POST if request.method == "POST" else None)
     account = FamilyVoipAccount.objects.filter(family_id=parent.family_id).first()
-    if request.method == "GET" and account:
+    if request.method == "GET" and account and not account.disconnected_at:
         form = AccountForm(
             initial={
                 name: getattr(account, name)
@@ -156,11 +169,17 @@ def _replace_account(parent, user, revision, data):
         raise forms.ValidationError(
             "Your account changed. Reload this page before making another change."
         )
+    if data is None:
+        if current:
+            current.disconnected_at = timezone.now()
+            current.encrypted_password = ""
+            current.username = None
+            current.emergency_verified_at = current.number_verified_at = None
+            current.save()
+        record_activity(guardian, "Requested removal of the family VoIP account.")
+        return
     if current:
         current.delete()
-    if data is None:
-        record_activity(guardian, "Disconnected the family VoIP account.")
-        return
     FamilyVoipAccount.objects.create(
         family=family,
         public_number=data["public_number"],

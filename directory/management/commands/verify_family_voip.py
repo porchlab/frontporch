@@ -18,7 +18,9 @@ class Command(BaseCommand):
     @transaction.atomic
     def handle(self, account_id, action, **options):
         try:
-            account = FamilyVoipAccount.objects.select_for_update().get(pk=account_id)
+            account = FamilyVoipAccount.objects.select_for_update().get(
+                pk=account_id, disconnected_at=None
+            )
         except FamilyVoipAccount.DoesNotExist:
             raise CommandError(
                 "The submitted account revision no longer exists."

@@ -195,3 +195,48 @@ class FamilyVoipTests(TestCase):
                 )
             ]
             self.assertEqual(registration_status(account), expected)
+
+    @override_settings(
+        ASTERISK_AMI_HOST="test",
+        ASTERISK_AMI_USERNAME="test",
+        ASTERISK_AMI_PASSWORD="test",
+    )
+    @patch("directory.voip.manager_client")
+    def test_disconnect_erases_password_and_tracks_actual_removal(self, manager):
+        from directory.asterisk.ami import AsteriskManagerCommandResult
+
+        self.submit()
+        original = self.confirm(1)
+        response = self.client.post(
+            self.url, {"action": "disconnect", "revision": original.pk}
+        )
+        self.assertEqual(response.status_code, 302)
+        original.refresh_from_db()
+        self.assertIsNotNone(original.disconnected_at)
+        self.assertFalse(original.encrypted_password)
+        self.assertIsNone(original.username)
+        self.assertFalse(build_asterisk_configuration().family_trunks)
+
+        def result(output):
+            return AsteriskManagerCommandResult("", {"Output": output})
+
+        removed_context = result(
+            f"There is no existence of 'byop-inbound-{original.pk}' context"
+        )
+        manager.return_value.run_cli_commands.return_value = [
+            result(f"family-trunk-{original.pk}/sip:test fake Registered"),
+            removed_context,
+        ]
+        self.assertContains(self.client.get(self.url), "Removal pending on the PBX")
+        manager.return_value.run_cli_commands.return_value = [
+            result("No objects found."),
+            result("stale context"),
+        ]
+        self.assertContains(self.client.get(self.url), "Removal pending or unverified")
+        manager.return_value.run_cli_commands.return_value = [
+            result("No objects found."),
+            removed_context,
+        ]
+        self.assertEqual(registration_status(original), "Disconnected")
+        with self.assertRaises(CommandError):
+            call_command("verify_family_voip", str(original.pk), "number")
