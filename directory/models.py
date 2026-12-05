@@ -568,6 +568,10 @@ class Device(TimeStampedModel):
                     "This extension is already assigned to a different child, parent, "
                     "or family."
                 )
+        if self.sip_extension == "911":
+            errors["sip_extension"] = "911 is reserved for emergency calling."
+        if self.sip_username.startswith("family-trunk-"):
+            errors["sip_username"] = "This account prefix is reserved for provider connections."
         if self.wireguard_peer_id and owner_count == 1:
             if self.wireguard_peer.family_id != self.owning_family.pk:
                 errors["wireguard_peer"] = "The network connection must belong to this phone's family."
@@ -1890,3 +1894,17 @@ class PhoneEnrollmentOperation(TimeStampedModel):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["enrollment", "kind"], name="one_enrollment_operation")]
+
+
+class FamilyVoipAccount(TimeStampedModel):
+    """One submitted account revision per household. Replacements get a new ID."""
+
+    family = models.OneToOneField(Family, on_delete=models.CASCADE, related_name="voip_account")
+    public_number = models.CharField(max_length=12)
+    server = models.CharField(max_length=80)
+    username = models.CharField(max_length=64, unique=True, null=True)
+    disconnected_at = models.DateTimeField(null=True, editable=False)
+    encrypted_password = models.TextField(editable=False)
+    emergency_number = models.CharField(max_length=12, blank=True)
+    number_verified_at = models.DateTimeField(null=True, editable=False)
+    emergency_verified_at = models.DateTimeField(null=True, editable=False)

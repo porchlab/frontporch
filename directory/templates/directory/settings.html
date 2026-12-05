@@ -3,6 +3,9 @@
 {% block content %}
     {% include "directory/heading.html" with heading="Make yourself at home." subtitle="Your family details and the parents who keep things running." %}
     <div class="settings-grid">
+        <section class="panel settings-panel"><h2>Family phone service</h2>
+            <a href="{% url 'directory:voip_account' %}">Manage your VoIP account and 911 setup</a>
+        </section>
         <section class="panel settings-panel">
             <h2>Your family</h2>
             <form method="post">
@@ -137,7 +140,7 @@
             <span class="icon-tile">{% icon 'info' %}</span>
             <div>
                 <h3>Keep another phone for emergencies.</h3>
-                <p>FrontPorch does not support emergency calls. Your family needs another way to reach emergency services.</p>
+                <p>Check your family phone service settings for 911 registration. Keep another phone available during outages.</p>
                 {% if portal_parent.emergency_notice_dismissed %}
                     <form method="post" action="{% url 'directory:preference' 'emergency' %}">
                         {% csrf_token %}

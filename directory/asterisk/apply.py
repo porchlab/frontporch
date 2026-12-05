@@ -1,3 +1,4 @@
+import fcntl
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,7 +16,7 @@ from directory.asterisk.renderer import AsteriskConfigRenderer
 from directory.asterisk.tts import TextToSpeechPromptGenerator
 
 
-ASTERISK_RELOAD_COMMANDS = ("module reload res_pjsip.so", "dialplan reload")
+ASTERISK_RELOAD_COMMANDS = ("module reload res_pjsip.so", "module reload res_pjsip_outbound_registration.so", "dialplan reload")
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,15 @@ class AsteriskApplyResult:
 
 def apply_asterisk_configuration(output_dir=None, reload=False):
     output_path = _asterisk_generated_config_dir(output_dir)
+    output_path.mkdir(parents=True, exist_ok=True)
+    # Lock the shared mount before taking the DB snapshot. Otherwise a slow
+    # render in another worker can reinstall routes revoked by a later render.
+    with (output_path / ".frontporch-apply.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return _apply_locked(output_path, reload)
+
+
+def _apply_locked(output_path, reload):
     configuration = build_asterisk_configuration()
     prompt_result = TextToSpeechPromptGenerator().generate(
         configuration.spoken_prompts
@@ -46,7 +56,7 @@ def apply_asterisk_configuration(output_dir=None, reload=False):
     )
 
 
-def reload_asterisk():
+def manager_client():
     missing_settings = [
         name
         for name in (
@@ -69,8 +79,12 @@ def reload_asterisk():
         password=settings.ASTERISK_AMI_PASSWORD,
         timeout=settings.ASTERISK_AMI_TIMEOUT,
     )
+    return AsteriskManagerClient(ami_settings)
+
+
+def reload_asterisk():
     try:
-        return AsteriskManagerClient(ami_settings).run_cli_commands(
+        return manager_client().run_cli_commands(
             ASTERISK_RELOAD_COMMANDS,
         )
     except (OSError, AsteriskManagerError) as error:

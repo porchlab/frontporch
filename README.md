@@ -37,7 +37,7 @@ Ready to explore the code? Follow [Local Setup](#local-setup), or read the [arch
 
 FrontPorch is an early pilot project. Running it for real families still requires technical setup and ongoing care from an operator.
 
-The repository currently contains a Django project, foundational domain models, Django Admin exposure, deterministic Asterisk configuration generation, tests, and Docker Compose scaffolding for Django, PostgreSQL, and Asterisk. It includes a Django parent portal and a deployment, testing, and rollback runbook for the optional public portal. It includes opt-in WP816 enrollment for a supervised hardware pilot. It does not yet include SIP trunk account management, PBX reload hardening, emergency calling, or a complete host-provisioning runbook.
+The repository currently contains a Django project, foundational domain models, Django Admin exposure, deterministic Asterisk configuration generation, tests, and Docker Compose scaffolding for Django, PostgreSQL, and Asterisk. It includes a Django parent portal and a deployment, testing, and rollback runbook for the optional public portal. It includes opt-in WP816 enrollment for a supervised hardware pilot. Guardians can connect a dedicated VoIP.ms subaccount under Settings → Family phone service. See the [family VoIP setup guide](docs/operations/family-voip.md) for provider registration, verification and emergency routing.
 
 This repository shares the application source and public examples. Real neighborhood configuration belongs outside the public repo.
 
