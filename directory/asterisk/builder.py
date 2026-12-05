@@ -1,6 +1,6 @@
 from django.conf import settings
 from directory.services import shortcut_destination_allowed
-from .family_trunk import FamilyTrunk
+from .family_trunk import FamilyTrunk, provider_name
 from .menus import external_caller_menu_shortcuts
 
 from .domain import (
@@ -233,7 +233,7 @@ def build_asterisk_configuration():
     family_trunks = tuple(
         FamilyTrunk.from_account(account)
         for account in FamilyVoipAccount.objects.filter(disconnected_at=None).order_by("pk")
-        if f"family-trunk-{account.pk}" not in device_usernames
+        if provider_name(account.family_id, account.pk) not in device_usernames
     )
     # Negative keys distinguish provider accounts from legacy PublicPhoneNumber
     # rows in the permission builder and the generated restricted menu names.
