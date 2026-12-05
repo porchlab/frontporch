@@ -1,0 +1,34 @@
+{% extends "directory/base.html" %}
+{% block content %}
+    {% include "directory/heading.html" with heading="Family phone service" subtitle="Connect a VoIP.ms subaccount to your household’s FrontPorch phones." %}
+    <section class="panel settings-panel">
+        <h2>Your connection</h2>
+        <p>SIP registration · {{ registration }}</p>
+        <p>Public number · {% if account.number_verified_at %}{{ account.public_number }} verified {{ account.number_verified_at|date:"M j, Y" }}{% elif account %}Awaiting verification{% else %}Disconnected{% endif %}</p>
+        <p>U.S. E911 · {% if account.emergency_verified_at %}Provider activation confirmed {{ account.emergency_verified_at|date:"M j, Y" }} for {{ account.emergency_number }}{% else %}Unverified. Use another phone for emergencies.{% endif %}</p>
+        {% if account %}
+            <p>Account reference {{ account.pk }}</p>
+            <form method="post">{% csrf_token %}
+                <input type="hidden" name="revision" value="{{ account.pk }}">
+                <button class="button secondary" name="action" value="disconnect">Disconnect account</button>
+            </form>
+        {% endif %}
+    </section>
+    <section class="panel settings-panel">
+        <h2>Set up your number</h2>
+        <ol>
+            <li>Order a U.S. number in your VoIP.ms account. Create a dedicated SIP subaccount, route that number to it and choose the same server here and at the provider.</li>
+            <li>Enter the subaccount credentials below. Ask your FrontPorch operator to verify the number and an approved incoming and outgoing call.</li>
+            <li>Register or update your home’s emergency address in the provider’s Emergency Services page. Ask the operator to verify provider activation and callback delivery. When moving, disconnect here before changing the address and reconnect after the provider confirms it.</li>
+        </ol>
+        <p><a href="https://wiki.voip.ms/article/Emergency_Services">VoIP.ms emergency service instructions</a></p>
+        {% if enabled %}
+        <form method="post">{% csrf_token %}
+            <input type="hidden" name="revision" value="{{ account.pk|default:'' }}">
+            {% include "directory/fields.html" with form=form %}
+            {% if account %}<p>Saving replaces this connection and clears both verifications.</p>{% endif %}
+            <button class="button">Save account</button>
+        </form>
+        {% else %}<p>Your operator must enable provider account setup first.</p>{% endif %}
+    </section>
+{% endblock %}

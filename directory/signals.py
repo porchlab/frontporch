@@ -17,6 +17,7 @@ from directory.models import (
     ExternalPhoneNumber,
     Family,
     FamilyContact,
+    FamilyVoipAccount,
     Parent,
     PublicPhoneNumber,
     WireGuardPeer,
@@ -25,6 +26,8 @@ from directory.models import (
 
 @receiver(post_save, sender=ChildConnection)
 @receiver(post_delete, sender=ChildConnection)
+@receiver(post_save, sender=FamilyVoipAccount)
+@receiver(post_delete, sender=FamilyVoipAccount)
 @receiver(post_save, sender=Family)
 @receiver(post_save, sender=Parent)
 @receiver(post_save, sender=Child)
