@@ -263,3 +263,84 @@ class FamilyVoipTests(TestCase):
         replacement.refresh_from_db()
         manager.return_value.run_cli_commands.return_value = [stale, removed_context]
         self.assertEqual(registration_status(replacement), "Removal pending on the PBX")
+
+    def test_single_number_callback_reaches_only_opted_in_guardian(self):
+        self.submit(2)
+        other = self.confirm(2)
+        self.submit(emergency_number="+12025550101")
+        account = self.account(1)
+        self.client.force_login(self.guardians[0].user)
+        renderer = AsteriskConfigRenderer()
+
+        def context(account):
+            extensions = renderer.render_extensions(build_asterisk_configuration())
+            return extensions.split(f"[byop-inbound-{account.family_id}]\n")[1].split(
+                "\n["
+            )[0]
+
+        def preference(target):
+            return self.client.post(
+                self.url,
+                {
+                    "action": "forwarding",
+                    "revision": account.pk,
+                    "guardian": target,
+                },
+            )
+
+        trunk = f"family-trunk-{account.family_id}-{account.pk}"
+        dial = f"Dial(PJSIP/12025550111@{trunk},30)"
+        self.assertContains(preference(self.guardians[1].pk), "Select a valid choice")
+        with patch(
+            "directory.management.commands.verify_family_voip.registration_status",
+            return_value="Registered",
+        ):
+            call_command("verify_family_voip", str(account.pk), "number")
+            call_command("verify_family_voip", str(account.pk), "emergency")
+        self.assertNotIn(dial, context(account))
+        self.assertEqual(preference(self.guardians[0].pk).status_code, 302)
+        incoming = context(account)
+        self.assertIn(dial, incoming)
+        self.assertIn("same => n(end-forward),Hangup()", incoming)
+        self.assertLess(incoming.index("?approved-"), incoming.index(dial))
+        self.assertLess(incoming.index(dial), incoming.index("Dial(PJSIP/desk-1"))
+        self.assertNotIn(dial, context(other))
+        self.assertIn("Rejecting unapproved", context(other))
+        account.refresh_from_db()
+        self.assertEqual(account.public_number, account.emergency_number)
+        self.assertIsNotNone(account.emergency_verified_at)
+        self.assertEqual(preference("").status_code, 302)
+        self.assertNotIn(dial, context(account))
+        self.assertIn("Rejecting unapproved", context(account))
+
+    def test_forwarding_fails_closed_when_target_or_account_loses_eligibility(self):
+        self.submit()
+        account = self.account(1)
+        guardian = self.guardians[0]
+        account.forwarding_guardian = guardian
+        account.save()
+        renderer = AsteriskConfigRenderer()
+
+        def forwards():
+            plan = renderer.render_extensions(build_asterisk_configuration())
+            return "same => n(end-forward)" in plan
+
+        self.assertFalse(forwards())
+        account.number_verified_at = timezone.now()
+        account.save()
+        self.assertTrue(forwards())
+        for attribute, invalid in (
+            ("is_guardian", False),
+            ("call_destination", "disabled"),
+            ("phone", account.public_number),
+        ):
+            with self.subTest(attribute=attribute):
+                original = getattr(guardian, attribute)
+                setattr(guardian, attribute, invalid)
+                guardian.save()
+                self.assertFalse(forwards())
+                setattr(guardian, attribute, original)
+                guardian.save()
+        guardian.user.is_active = False
+        guardian.user.save(update_fields=["is_active"])
+        self.assertFalse(forwards())

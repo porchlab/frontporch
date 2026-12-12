@@ -13,7 +13,13 @@ A guardian can connect one dedicated VoIP.ms SIP subaccount under **Settings →
 
 The guardian obtains a U.S. DID from VoIP.ms, routes it to a dedicated SIP subaccount, and enters the DID, subaccount credentials and matching POP in Settings. Configure VoIP.ms to accept the authorized caller ID supplied on each call. Confirm the household controls the DID and has authorized it on the subaccount. The account reference on the setup page identifies this exact submission.
 
-Once the PBX reports **Registered**, record the operator check privately with `python manage.py verify_family_voip ACCOUNT_ID number`. Verify an ordinary call to the DID from an approved caller, rejection of an unknown caller, and the presented number on an approved outgoing call. If a check fails, run `python manage.py verify_family_voip ACCOUNT_ID clear-all`. SIP registration is queried live. Verification dates record the most recent operator check.
+Once the PBX reports **Registered**, record the operator check privately with `python manage.py verify_family_voip ACCOUNT_ID number`. Verify an ordinary call to the DID from an approved caller, the selected behavior for an unknown caller, and the presented number on an approved outgoing call. If a check fails, run `python manage.py verify_family_voip ACCOUNT_ID clear-all`. SIP registration is queried live. Verification dates record the most recent operator check.
+
+## Optional forwarding on the family number
+
+Unknown callers are blocked by default. In **Settings → Family phone service → Unknown callers**, choose a guardian to send these calls to their personal phone. Choose **Block unknown callers** to turn it off. Changes take effect when Asterisk applies the configuration. Approved callers keep their existing destinations. If the guardian is unavailable, the call ends or reaches the guardian’s carrier voicemail. Forwarding adds an outbound leg on the family’s VoIP.ms account.
+
+For a single-number E911 setup, register the family’s existing public number with VoIP.ms and enter that same number in the emergency callback field. With forwarding enabled, make an ordinary call to the number from an unfamiliar phone. Confirm that the selected guardian can answer, including when their phone screens unknown calls, and that a child’s handset does not ring. Forwarding applies to all unfamiliar callers at any time. With forwarding off, a dispatcher calling from an unfamiliar number will be blocked on that line. Recheck callback delivery after changing the setting or the guardian’s phone.
 
 ## Emergency service
 

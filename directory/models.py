@@ -1904,10 +1904,26 @@ class FamilyVoipAccount(TimeStampedModel):
     server = models.CharField(max_length=80)
     username = models.CharField(max_length=64, unique=True, null=True)
     disconnected_at = models.DateTimeField(null=True, editable=False)
+    forwarding_guardian = models.ForeignKey(
+        Parent, null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+    )
     encrypted_password = models.TextField(editable=False)
     emergency_number = models.CharField(max_length=12, blank=True)
     number_verified_at = models.DateTimeField(null=True, editable=False)
     emergency_verified_at = models.DateTimeField(null=True, editable=False)
+
+    @classmethod
+    def forwarding_candidates(cls):
+        # A provider DID would re-enter the PBX; a child's landline is never a guardian fallback.
+        return Parent.objects.filter(
+            is_guardian=True, user__is_active=True, call_destination__in=("phone", "both"),
+        ).exclude(phone="").exclude(
+            phone__in=PublicPhoneNumber.objects.values("normalized_number")
+        ).exclude(
+            phone__in=cls.objects.filter(disconnected_at=None, number_verified_at__isnull=False).values("public_number")
+        ).exclude(
+            phone__in=ChildLandline.objects.filter(is_active=True).values("external_phone_number__normalized_number")
+        )
 
 
 class CallLogEntry(models.Model):

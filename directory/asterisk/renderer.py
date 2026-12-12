@@ -166,7 +166,7 @@ class AsteriskConfigRenderer:
                             if number.public_phone_number_id == -trunk.account_id)
             lines.extend(self._render_public_inbound_context(
                 replace(configuration, public_inbound_numbers=numbers, outbound_caller_id=trunk.caller_id),
-                inbound_context_name=trunk.context, trunk_name=trunk.name,
+                inbound_context_name=trunk.context, trunk_name=trunk.name, forwarding_target=trunk.forwarding_target,
             ))
         lines.extend(self._render_conference_contexts(configuration))
         lines.extend(self._render_conference_redial_context())
@@ -544,7 +544,7 @@ class AsteriskConfigRenderer:
         ]
 
     def _render_public_inbound_context(self, configuration, inbound_context_name="frontporch-public-inbound",
-                                       trunk_name="voipms-endpoint"):
+                                       trunk_name="voipms-endpoint", forwarding_target=None):
         inbound_rules_by_public_number_id = {}
         for rule in configuration.inbound_external_caller_rules:
             inbound_rules_by_public_number_id.setdefault(
@@ -724,18 +724,31 @@ class AsteriskConfigRenderer:
                             f'"{caller_id}"]?{destination})'
                         )
                     )
-            if public_number.family_id:
-                lines.extend(f" same => n,{app}" for app in blocked_family_event(public_number.family_id))
-            lines.extend(
-                [
-                    (
-                        " same => n,NoOp(Rejecting unapproved public inbound caller "
-                        "${CALLERID(num)})"
-                    ),
-                    " same => n,Hangup(21)",
-                    "",
-                ]
-            )
+            if forwarding_target:
+                # Stop a call forwarded back here by the guardian's carrier.
+                for number in public_number.dialplan_extensions:
+                    lines.append(f' same => n,GotoIf($["${{CALLERID(num)}}" = "{number}"]?end-forward)')
+                lines.extend(
+                    f" same => n,{app}" for app in call_event(targets=(forwarding_target,), unknown_caller=True)
+                )
+                lines.extend([
+                    f" same => n,Set(CALLERID(num)={configuration.outbound_caller_id})",
+                    f" same => n,Dial({_dial_target(forwarding_target, trunk_name)},30)",
+                    " same => n(end-forward),Hangup()", "",
+                ])
+            else:
+                if public_number.family_id:
+                    lines.extend(f" same => n,{app}" for app in blocked_family_event(public_number.family_id))
+                lines.extend(
+                    [
+                        (
+                            " same => n,NoOp(Rejecting unapproved public inbound caller "
+                            "${CALLERID(num)})"
+                        ),
+                        " same => n,Hangup(21)",
+                        "",
+                    ]
+                )
             lines.extend(approved_branches)
             if approved_branches:
                 lines.append("")

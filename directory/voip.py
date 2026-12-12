@@ -26,6 +26,7 @@ class AccountForm(forms.Form):
     public_number = forms.CharField(label="U.S. public number", max_length=32)
     emergency_number = forms.CharField(
         label="Provider-registered U.S. emergency callback number",
+        help_text="Enter your family’s public number here if you registered it for E911.",
         max_length=32,
         required=False,
     )
@@ -55,6 +56,24 @@ class AccountForm(forms.Form):
     def clean_emergency_number(self):
         value = self.cleaned_data["emergency_number"]
         return _us_number(value) if value else ""
+
+
+class GuardianForwardingForm(forms.Form):
+    guardian = forms.ModelChoiceField(
+        label="Unknown callers",
+        required=False,
+        queryset=Parent.objects.none(),
+        empty_label="Block unknown callers (default)",
+        help_text="Choose a guardian to ring their personal phone. Eligible guardians have a personal number enabled in their calling settings.",
+    )
+
+    def __init__(self, *args, family_id, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields[
+            "guardian"
+        ].queryset = FamilyVoipAccount.forwarding_candidates().filter(
+            family_id=family_id
+        )
 
 
 def _us_number(value):
@@ -114,8 +133,28 @@ def registration_status(account):
 @require_http_methods(["GET", "POST"])
 def account_settings(request):
     parent = _require_parent(request)
-    form = AccountForm(request.POST if request.method == "POST" else None)
+    forwarding = request.method == "POST" and request.POST.get("action") == "forwarding"
+    form = AccountForm(
+        request.POST if request.method == "POST" and not forwarding else None
+    )
     account = FamilyVoipAccount.objects.filter(family_id=parent.family_id).first()
+    forwarding_form = GuardianForwardingForm(
+        request.POST if forwarding else None,
+        family_id=parent.family_id,
+        initial={"guardian": account.forwarding_guardian_id if account else None},
+    )
+    if forwarding and forwarding_form.is_valid():
+        try:
+            _set_forwarding(
+                parent,
+                request.user,
+                request.POST.get("revision", ""),
+                forwarding_form.cleaned_data["guardian"],
+            )
+        except forms.ValidationError as error:
+            forwarding_form.add_error(None, error)
+        else:
+            return redirect("directory:voip_account")
     if request.method == "GET" and account and not account.disconnected_at:
         form = AccountForm(
             initial={
@@ -124,8 +163,10 @@ def account_settings(request):
             }
         )
     disconnect = request.POST.get("action") == "disconnect"
-    if request.method == "POST" and (
-        disconnect or (settings.VOIP_ENCRYPTION_KEY and form.is_valid())
+    if (
+        request.method == "POST"
+        and not forwarding
+        and (disconnect or (settings.VOIP_ENCRYPTION_KEY and form.is_valid()))
     ):
         try:
             _replace_account(
@@ -150,6 +191,7 @@ def account_settings(request):
         "directory/voip_account.html",
         {
             "form": form,
+            "forwarding_form": forwarding_form,
             "account": account,
             "registration": registration_status(account),
             "enabled": bool(settings.VOIP_ENCRYPTION_KEY),
@@ -158,8 +200,7 @@ def account_settings(request):
     )
 
 
-@transaction.atomic
-def _replace_account(parent, user, revision, data):
+def _locked_account(parent, user, revision):
     guardian = (
         Parent.objects.select_for_update()
         .filter(
@@ -179,11 +220,39 @@ def _replace_account(parent, user, revision, data):
         raise forms.ValidationError(
             "Your account changed. Reload this page before making another change."
         )
+    return guardian, family, current
+
+
+@transaction.atomic
+def _set_forwarding(parent, user, revision, target):
+    guardian, family, current = _locked_account(parent, user, revision)
+    if not current or current.disconnected_at:
+        raise forms.ValidationError(
+            "Connect a family account before setting up forwarding."
+        )
+    if (
+        target
+        and not FamilyVoipAccount.forwarding_candidates()
+        .filter(family=family, pk=target.pk)
+        .exists()
+    ):
+        raise forms.ValidationError("Choose an eligible guardian in your household.")
+    current.forwarding_guardian = target
+    current.save(update_fields=["forwarding_guardian", "updated_at"])
+    record_activity(
+        guardian, "Updated the family's unknown-caller forwarding preference."
+    )
+
+
+@transaction.atomic
+def _replace_account(parent, user, revision, data):
+    guardian, family, current = _locked_account(parent, user, revision)
     if data is None:
         if current:
             current.disconnected_at = timezone.now()
             current.encrypted_password = ""
             current.username = None
+            current.forwarding_guardian = None
             current.emergency_verified_at = current.number_verified_at = None
             current.save()
         record_activity(guardian, "Requested removal of the family VoIP account.")

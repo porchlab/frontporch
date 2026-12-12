@@ -231,8 +231,10 @@ def build_asterisk_configuration():
         )
     )
     device_usernames = {endpoint.username for endpoint in endpoints}
+    eligible_guardians = set(FamilyVoipAccount.forwarding_candidates().values_list("pk", flat=True))
+    guardian_phones = {phone.parent_id: phone for phone in parent_phone_endpoints if phone.parent_id in eligible_guardians}
     family_trunks = tuple(
-        FamilyTrunk.from_account(account)
+        FamilyTrunk.from_account(account, guardian_phones.get(account.forwarding_guardian_id))
         for account in FamilyVoipAccount.objects.filter(disconnected_at=None).order_by("pk")
         if provider_name(account.family_id, account.pk) not in device_usernames
     )

@@ -14,6 +14,18 @@
             </form>
         {% endif %}
     </section>
+    {% if account and not account.disconnected_at %}
+    <section class="panel settings-panel">
+        <h2>Unknown callers</h2>
+        <p>On your verified family number, callers without an approved destination can ring one guardian’s personal phone. This includes dispatcher callbacks and other unfamiliar callers. Forwarded calls use your VoIP.ms account and may incur provider charges.</p>
+        <p>If this is your E911 number, blocking unknown callers also blocks unfamiliar dispatcher callbacks. Test forwarding with an ordinary call from an unfamiliar phone.</p>
+        <form method="post">{% csrf_token %}
+            <input type="hidden" name="revision" value="{{ account.pk }}">
+            {% include "directory/fields.html" with form=forwarding_form %}
+            <button class="button" name="action" value="forwarding">Save forwarding preference</button>
+        </form>
+    </section>
+    {% endif %}
     <section class="panel settings-panel">
         <h2>Set up your number</h2>
         <ol>

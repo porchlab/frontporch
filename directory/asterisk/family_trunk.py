@@ -1,8 +1,15 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
 from dataclasses import dataclass, field
 
 from cryptography.fernet import Fernet
 from django.conf import settings
 from django.views.decorators.debug import sensitive_variables
+
+
+if TYPE_CHECKING:
+    from .domain import ParentPhoneEndpoint
 
 
 def provider_prefix(family_id):
@@ -27,10 +34,11 @@ class FamilyTrunk:
     password: str = field(repr=False)
     verified: bool
     emergency_number: str
+    forwarding_target: ParentPhoneEndpoint | None = None
 
     @classmethod
     @sensitive_variables()
-    def from_account(cls, account):
+    def from_account(cls, account, forwarding_target=None):
         return cls(
             account.pk,
             account.family_id,
@@ -42,6 +50,9 @@ class FamilyTrunk:
             .decode(),
             bool(account.number_verified_at),
             account.emergency_number if account.emergency_verified_at else "",
+            forwarding_target
+            if forwarding_target and forwarding_target.family_id == account.family_id
+            else None,
         )
 
     @property

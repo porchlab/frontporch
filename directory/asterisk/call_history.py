@@ -37,6 +37,7 @@ def _views(
     contact_names=None,
     conference="",
     blocked=False,
+    unknown_caller=False,
 ):
     contact_names = contact_names or {}
     endpoints = ([source] if source else []) + list(targets)
@@ -52,6 +53,8 @@ def _views(
         )
         if blocked:
             counterpart = "Caller details hidden"
+        elif unknown_caller:
+            counterpart = "Unknown caller"
         elif conference:
             counterpart = conference
         elif external_number:
