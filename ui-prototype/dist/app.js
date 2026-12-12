@@ -396,7 +396,7 @@ document.addEventListener("submit", event => {
   try {
     switch (kind) {
       case "call-log":
-        callFilters = Object.fromEntries(["device", "start", "end", "direction", "outcome"].map(key => [key, data.get(key) || ""])); callPage = 1; render(); break;
+        callFilters = Object.fromEntries(["period", "device", "start", "end", "direction", "outcome"].map(key => [key, data.get(key) || ""])); callPage = 1; render(); break;
       case "login": form.reset(); finish("You’re exploring your browser’s demo family.", "overview"); break;
       case "signup": {
         const values = formValues("signup", data);
@@ -503,6 +503,16 @@ document.addEventListener("input", event => {
     if (input.name === "display_name") $("[data-preview-guardian]").textContent = input.value.trim() || "Your guardian name";
   }
 });
+// Match the portal: hidden, partially entered dates cannot invalidate a preset.
+document.addEventListener("change", event => {
+  const field = event.target;
+  if (field.name !== "period") return;
+  const form = field.closest(".call-log-filters");
+  if (!form) return;
+  form.querySelectorAll('input[type="date"]').forEach(input => {
+    input.disabled = field.value !== "custom";
+  });
+});
 document.addEventListener("keydown", event => {
   if (!event.target.matches('[role="tab"]') || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
   event.preventDefault();
@@ -515,15 +525,15 @@ route();
 
 function callLogPage() {
   const outcomes = {answered:'Answered', unanswered:'Missed / unanswered', busy:'Busy', failed:'Failed', blocked:'Blocked', incomplete:'Incomplete information'};
-  let records = [], error = '';
-  try { records = Demo.callHistory(state, callFilters); } catch (problem) { error = problem.message; }
+  let records = [], error = '', filters = callFilters;
+  try { filters = Demo.callLogFilters(state, callFilters); records = Demo.callHistory(state, callFilters); } catch (problem) { error = problem.message; }
   const phones = new Map();
-  Demo.callHistory(state).forEach(call => call.phones.forEach(phone => phones.set(phone.key, `${phone.name} · ${phone.person}`)));
-  const select = (name, label, options) => `<div class="form-field"><label for="call-${name}">${label}</label><select id="call-${name}" name="${name}">${options.map(([value,text]) => `<option value="${esc(value)}" ${callFilters[name] === value ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select></div>`;
-  const date = (name,label) => `<div class="form-field"><label for="call-${name}">${label}</label><input id="call-${name}" name="${name}" type="date" value="${esc(callFilters[name] || '')}"></div>`;
+  Demo.callHistory(state, {period:'all'}).forEach(call => call.phones.forEach(phone => phones.set(phone.key, `${phone.name} · ${phone.person}`)));
+  const select = (name, label, options) => `<div class="field"><label for="call-${name}">${label}</label><select id="call-${name}" name="${name}">${options.map(([value,text]) => `<option value="${esc(value)}" ${filters[name] === value ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select></div>`;
+  const date = (name,label) => `<div class="field"><label for="call-${name}">${label}</label><input id="call-${name}" name="${name}" type="date" value="${esc(filters[name] || '')}"></div>`;
   const pageCount = Math.max(1, Math.ceil(records.length / 25));
   callPage = Math.min(Math.max(callPage, 1), pageCount);
   const formatter = new Intl.DateTimeFormat('en-US', {timeZone:state.timezone, year:'numeric', month:'short', day:'numeric', hour:'numeric', minute:'2-digit', timeZoneName:'short'});
   const rows = records.slice((callPage-1)*25, callPage*25).map(call => `<article class="panel call-log-row"><div><h2>${esc(call.outcome === 'blocked' ? 'Caller details hidden' : call.counterpart)}</h2><p><time datetime="${esc(call.startedAt)}">${esc(formatter.format(new Date(call.startedAt)))}</time>${call.kind === 'conference' ? ' · Group call' : ''}</p></div><ul class="call-log-phones">${call.phones.map(phone => `<li><strong>${phone.direction === 'incoming' ? 'Incoming' : 'Outgoing'}</strong> · ${esc(phone.name)} <span>(${esc(phone.person)})</span></li>`).join('')}</ul><div><span class="pill ${call.outcome === 'answered' ? 'green' : 'neutral'}">${esc(outcomes[call.outcome])}</span><p>Connected time: ${call.duration == null ? '—' : `${Math.floor(call.duration/60)}:${String(call.duration%60).padStart(2,'0')}`}</p></div></article>`).join('');
-  return `${heading("Your family's calls.", "Incoming and outgoing calls from your family’s phones.")}${note('These are fictional sample calls. The demo does not place or receive calls.')}<p class="section-footnote">Times shown in ${esc(state.timezone)}. History is kept for 90 days.</p><form data-form="call-log" class="call-log-filters panel">${error ? `<p class="form-error" role="alert">${esc(error)}</p>` : ''}${select('device','Phone',[['','All phones'],...phones])}${date('start','From')}${date('end','Through')}${select('direction','Direction',[['','Both directions'],['incoming','Incoming'],['outgoing','Outgoing']])}${select('outcome','Outcome',[['','All outcomes'],...Object.entries(outcomes)])}<div class="inline-actions"><button class="button" type="submit">Filter calls</button>${button('Clear filters','call-clear','','text-button')}</div></form><div class="call-log-list">${rows || empty('No calls to show.','Completed calls will appear here. Try changing the filters if you expected to see a call.')}</div>${pageCount > 1 ? `<nav class="inline-actions" aria-label="Call history pages">${callPage > 1 ? button('Previous','call-page',callPage-1) : ''}<span>Page ${callPage} of ${pageCount}</span>${callPage < pageCount ? button('Next','call-page',callPage+1) : ''}</nav>` : ''}<p class="section-footnote">Phone and contact names reflect the time of the call. A call that rings several phones appears once. Group calls show each participation or invitation separately. Blocked attempts hide caller details. Test calls are excluded.</p>`;
+  return `${heading("Your family's calls.", "Incoming and outgoing calls from your family’s phones.")}${note('These are fictional sample calls. The demo does not place or receive calls.')}<p class="section-footnote">Times shown in ${esc(state.timezone)}. History is kept for 90 days.</p><form data-form="call-log" class="call-log-filters panel">${error ? `<p class="form-error" role="alert">${esc(error)}</p>` : ''}<div class="call-log-filter-fields">${select('period','Time period',PORTAL.forms.call_log.find(field => field.name === 'period').choices)}${select('device','Phone',[['','All phones'],...phones])}${select('direction','Direction',[['','Both directions'],['incoming','Incoming'],['outgoing','Outgoing']])}${select('outcome','Outcome',[['','All outcomes'],...Object.entries(outcomes)])}</div><div class="call-log-custom">${date('start','From')}${date('end','Through')}</div><div class="inline-actions call-log-actions"><button class="button" type="submit">Filter calls</button>${button('Clear filters','call-clear','','text-button')}</div></form><div class="call-log-list">${rows || empty('No calls to show.','Completed calls will appear here. Try changing the filters if you expected to see a call.')}</div>${pageCount > 1 ? `<nav class="inline-actions" aria-label="Call history pages">${callPage > 1 ? button('Previous','call-page',callPage-1) : ''}<span>Page ${callPage} of ${pageCount}</span>${callPage < pageCount ? button('Next','call-page',callPage+1) : ''}</nav>` : ''}<p class="section-footnote">Phone and contact names reflect the time of the call. A call that rings several phones appears once. Group calls show each participation or invitation separately. Blocked attempts hide caller details. Test calls are excluded.</p>`;
 }

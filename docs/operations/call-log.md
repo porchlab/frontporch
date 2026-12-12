@@ -2,6 +2,11 @@
 
 Parents open **Call log** for incoming, outgoing, and blocked attempts involving
 family phones. Filters cover phone, local date range, direction, and outcome.
+The default is the last 14 calendar days, including today in the family's time
+zone. Time-period presets include today, yesterday, the last 7/14/30 days, this
+month, last month, all retained history, and a custom date range. Custom dates
+appear when selected; either boundary may be left open. Clear filters restores
+the two-week default. Date presets never extend the retention window.
 Times use the family's time zone, including daylight-saving offsets. Calls are
 ordered newest first and paginated in groups of 25. Each household sees one view
 of a direct call; a call between household phones includes both directions.

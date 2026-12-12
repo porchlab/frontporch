@@ -1,18 +1,19 @@
 import base64
-from datetime import datetime, timedelta, timezone as dt_timezone
+from datetime import date, datetime, timedelta, timezone as dt_timezone
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from directory.asterisk.call_history import call_event, _payload
 from directory.asterisk.domain import SipEndpoint
 from directory.call_log import ingest_record, import_directory, purge_expired
+from directory.call_log_views import CallLogFilters
 from directory.models import (
     CallLogCursor,
     CallLogEntry,
@@ -354,6 +355,59 @@ class CallLogTests(TestCase):
         response = self.client.get(self.url, {"end": "9999-12-31"})
         self.assertContains(response, "Choose an end date before")
 
+    def test_default_period_uses_family_days_across_dst_and_keeps_old_phone_choices(self):
+        # UTC has reached Nov 2, but this family's local date is still Nov 1.
+        now = datetime(2026, 11, 2, 2, tzinfo=dt_timezone.utc)
+        self.family.timezone = "America/New_York"
+        self.family.save()
+        for key, instant in (
+            ("before", "2026-10-19T03:59:59+00:00"),
+            ("first", "2026-10-19T04:00:00+00:00"),
+            ("dst", "2026-11-01T06:30:00+00:00"),
+            ("next_day", "2026-11-02T05:00:00+00:00"),
+            ("expired", "2026-07-01T12:00:00+00:00"),
+        ):
+            entry = CallLogEntry.objects.create(
+                family=self.family, call_key=key,
+                started_at=datetime.fromisoformat(instant),
+                ended_at=datetime.fromisoformat(instant), counterpart=key,
+            )
+            CallLogPhone.objects.create(
+                entry=entry, device_key=key, name=key, person="Alex",
+                direction="incoming",
+            )
+        self.client.force_login(self.user)
+        with patch("directory.call_log_views.timezone.now", return_value=now):
+            response = self.client.get(self.url)
+            self.assertEqual(
+                {call.call_key for call in response.context["page"]}, {"first", "dst"}
+            )
+            form = response.context["filter_form"]
+            self.assertEqual(form["period"].value(), "14d")
+            self.assertEqual(form["start"].value(), "2026-10-19")
+            self.assertEqual(form["end"].value(), "2026-11-01")
+            choices = dict(form.fields["device"].choices)
+            self.assertIn("before", choices)
+            self.assertNotIn("expired", choices)
+            self.assertContains(response, "1:30 AM EST")
+            all_calls = self.client.get(self.url, {"period": "all"})
+            self.assertEqual(len(all_calls.context["page"]), 4)
+            invalid = self.client.get(self.url, {"period": "invalid"})
+            self.assertEqual(len(invalid.context["page"]), 0)
+
+    def test_pagination_preserves_preset_without_stale_custom_dates(self):
+        self.client.force_login(self.user)
+        for i in range(26):
+            for event in self.completed():
+                event[2] = f"preset.{i}"
+                ingest_record(event)
+        response = self.client.get(self.url, {
+            "period": "30d", "start": "2000-01-01", "end": "2000-01-02",
+            "page": "2", "direction": "outgoing",
+        })
+        self.assertEqual(len(response.context["page"]), 1)
+        self.assertEqual(response.context["filter_query"], "period=30d&direction=outgoing")
+
     def test_real_model_maximum_names_and_reassignment_keep_original_family(self):
         from directory.asterisk.builder import build_asterisk_configuration
         from directory.models import Child, Device
@@ -404,3 +458,36 @@ class CallLogTests(TestCase):
             .phones.filter(device_key=f"device:{device.pk}")
             .exists()
         )
+
+
+class CallLogPeriodTests(SimpleTestCase):
+    def test_presets_calendar_boundaries_and_legacy_custom_links(self):
+        cases = [
+            ({}, "2026-01-01", "14d", "2025-12-19", "2026-01-01"),
+            ({"period": "today"}, "2026-01-01", "today", "2026-01-01", "2026-01-01"),
+            ({"period": "yesterday"}, "2026-01-01", "yesterday", "2025-12-31", "2025-12-31"),
+            ({"period": "7d"}, "2026-03-09", "7d", "2026-03-03", "2026-03-09"),
+            ({"period": "30d"}, "2026-03-09", "30d", "2026-02-08", "2026-03-09"),
+            ({"period": "month"}, "2026-03-09", "month", "2026-03-01", "2026-03-09"),
+            ({"period": "last_month"}, "2024-03-01", "last_month", "2024-02-01", "2024-02-29"),
+            ({"period": "last_month"}, "2026-01-01", "last_month", "2025-12-01", "2025-12-31"),
+            ({"period": "all"}, "2026-01-01", "all", None, None),
+            ({"start": "2025-12-25"}, "2026-01-01", "custom", "2025-12-25", None),
+            ({"period": "7d", "start": "invalid", "end": "invalid"}, "2026-01-01", "7d", "2025-12-26", "2026-01-01"),
+        ]
+        for params, today, period, start, end in cases:
+            with self.subTest(params=params, today=today):
+                form = CallLogFilters(params, device_choices=[], today=date.fromisoformat(today))
+                self.assertTrue(form.is_valid(), form.errors)
+                self.assertEqual(form.cleaned_data["period"], period)
+                for name, expected in (("start", start), ("end", end)):
+                    self.assertEqual(form.cleaned_data[name], date.fromisoformat(expected) if expected else None)
+
+    def test_custom_dates_remain_validated(self):
+        for params in (
+            {"start": "2026-03-09", "end": "2026-03-08"},
+            {"start": "2026-02-30"},
+            {"end": "9999-12-31"},
+        ):
+            form = CallLogFilters({"period": "custom", **params}, device_choices=[], today=date(2026, 3, 9))
+            self.assertFalse(form.is_valid())

@@ -23,6 +23,133 @@ const PORTAL = {
     "edit": "<path d=\"m15 4 5 5M4 20l5-1L21 7a2 2 0 0 0-4-4L5 15Z\"/>"
   },
   "forms": {
+    "call_log": [
+      {
+        "name": "period",
+        "label": "Time period",
+        "required": true,
+        "type": "select",
+        "help": "",
+        "choices": [
+          [
+            "14d",
+            "Last 14 days"
+          ],
+          [
+            "today",
+            "Today"
+          ],
+          [
+            "yesterday",
+            "Yesterday"
+          ],
+          [
+            "7d",
+            "Last 7 days"
+          ],
+          [
+            "30d",
+            "Last 30 days"
+          ],
+          [
+            "month",
+            "This month"
+          ],
+          [
+            "last_month",
+            "Last month"
+          ],
+          [
+            "all",
+            "All retained history"
+          ],
+          [
+            "custom",
+            "Custom range"
+          ]
+        ]
+      },
+      {
+        "name": "device",
+        "label": "Phone",
+        "required": false,
+        "type": "select",
+        "help": "",
+        "choices": []
+      },
+      {
+        "name": "start",
+        "label": "From",
+        "required": false,
+        "type": "date",
+        "help": ""
+      },
+      {
+        "name": "end",
+        "label": "Through",
+        "required": false,
+        "type": "date",
+        "help": ""
+      },
+      {
+        "name": "direction",
+        "label": "Direction",
+        "required": false,
+        "type": "select",
+        "help": "",
+        "choices": [
+          [
+            "",
+            "Both directions"
+          ],
+          [
+            "incoming",
+            "Incoming"
+          ],
+          [
+            "outgoing",
+            "Outgoing"
+          ]
+        ]
+      },
+      {
+        "name": "outcome",
+        "label": "Outcome",
+        "required": false,
+        "type": "select",
+        "help": "",
+        "choices": [
+          [
+            "",
+            "All outcomes"
+          ],
+          [
+            "answered",
+            "Answered"
+          ],
+          [
+            "unanswered",
+            "Missed / unanswered"
+          ],
+          [
+            "busy",
+            "Busy"
+          ],
+          [
+            "failed",
+            "Failed"
+          ],
+          [
+            "blocked",
+            "Blocked"
+          ],
+          [
+            "incomplete",
+            "Incomplete information"
+          ]
+        ]
+      }
+    ],
     "signup": [
       {
         "name": "email",

@@ -451,13 +451,36 @@ const Demo = (() => {
     } catch { /* Storage may be unavailable; a fresh in-memory demo still works. */ }
     return seed();
   }
+  function callLogDay(data, value) {
+    const parts = new Intl.DateTimeFormat('en-CA', {timeZone:data.timezone, year:'numeric', month:'2-digit', day:'2-digit'}).formatToParts(new Date(value));
+    return ['year','month','day'].map(type => parts.find(part => part.type === type).value).join('-');
+  }
+  function callLogFilters(data, filters = {}, now = Date.now()) {
+    const period = filters.period || (filters.start || filters.end ? 'custom' : '14d');
+    const today = callLogDay(data, now);
+    const shift = (day, offset) => {
+      const date = new Date(day + 'T12:00:00Z');
+      date.setUTCDate(date.getUTCDate() + offset);
+      return date.toISOString().slice(0, 10);
+    };
+    let start = '', end = today;
+    if (['7d','14d','30d'].includes(period)) start = shift(today, 1 - parseInt(period, 10));
+    else if (period === 'today') start = today;
+    else if (period === 'yesterday') start = end = shift(today, -1);
+    else if (period === 'month') start = today.slice(0, 8) + '01';
+    else if (period === 'last_month') { end = shift(today.slice(0, 8) + '01', -1); start = end.slice(0, 8) + '01'; }
+    else if (period === 'all') end = '';
+    else if (period === 'custom') { start = filters.start || ''; end = filters.end || ''; }
+    else throw new Error('Choose a valid time period.');
+    return {...filters, period, start, end};
+  }
   function callHistory(data, filters = {}, now = Date.now()) {
     if (!actor(data)) return [];
-    const day = value => {
-      const parts = new Intl.DateTimeFormat('en-CA', {timeZone:data.timezone, year:'numeric', month:'2-digit', day:'2-digit'}).formatToParts(new Date(value));
-      return ['year','month','day'].map(type => parts.find(part => part.type === type).value).join('-');
-    };
+    filters = callLogFilters(data, filters, now);
+    const day = value => callLogDay(data, value);
+    if ([filters.start, filters.end].some(value => value && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value + 'T12:00:00Z')) || new Date(value + 'T12:00:00Z').toISOString().slice(0,10) !== value))) throw new Error('Enter a valid date.');
     if (filters.start && filters.end && filters.start > filters.end) throw new Error('Choose an end date on or after the start date.');
+    if (filters.end === '9999-12-31') throw new Error('Choose an end date before December 31, 9999.');
     return (data.callHistory || []).filter(call => call.familyId === 'self' && new Date(call.startedAt).getTime() >= now - 90 * 86400000)
       .filter(call => call.phones.some(phone => (!filters.device || phone.key === filters.device) && (!filters.direction || phone.direction === filters.direction)))
       .filter(call => (!filters.outcome || call.outcome === filters.outcome) && (!filters.start || day(call.startedAt) >= filters.start) && (!filters.end || day(call.startedAt) <= filters.end))
@@ -465,7 +488,7 @@ const Demo = (() => {
   }
 
   function save(storage, data) { storage.setItem(STORAGE_KEY, JSON.stringify({version:VERSION, data})); }
-  return {callHistory, VERSION, STORAGE_KEY, TIME_ZONE, validateTimezone, timezoneChoices, saveFamilyTimezone, id, same, assert, seed, actor, primaryOnly, findChild, findDevice, shortcutOwner, family, nextExtension,
+  return {callHistory, callLogFilters, VERSION, STORAGE_KEY, TIME_ZONE, validateTimezone, timezoneChoices, saveFamilyTimezone, id, same, assert, seed, actor, primaryOnly, findChild, findDevice, shortcutOwner, family, nextExtension,
     reservePhone, saveChild, saveQuiet, listedFamilies, sendInvitation, acceptInvitation, destinations, phonebook, saveShortcut,
     normalizePhone, saveContact, inviteStatus, inviteGuardian, resendGuardian, joinGuardian, removeGuardian, saveProfile,
     saveGroup, sendGroupInvitation, acceptGroupInvitation, groupInvitationAction, migrateLegacy, load, save};

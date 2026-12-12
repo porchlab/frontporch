@@ -138,7 +138,10 @@ installer activation, selective connection acceptance, guardian joining and role
 switching, and a dial shortcut. The browser reported no console errors. The public
 hosting workflow has not been exercised as part of this local update.
 
-Call log fixtures are fictional, tab-local metadata. Filters, 90-day retention,
+Call log fixtures are fictional, tab-local metadata. The initial view covers the
+last 14 family-local calendar days, including today. Shared form exports supply
+the time-period presets; custom dates appear only when Custom range is selected.
+Clear filters restores the two-week default. Filters, 90-day retention,
 historical phone labels, pagination, guardian removal and hidden blocked callers
 mirror the portal. Existing saved tabs without call history show an empty log;
 Reset restores the sample calls. Signup clears them. No PBX ingestion is simulated.
