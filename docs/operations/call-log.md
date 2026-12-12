@@ -22,7 +22,8 @@ The default retention is **90 days**. Set `CALL_LOG_RETENTION_DAYS` consistently
 on the importer and both portal processes to change it. Records outside that
 window are hidden even if ingestion is unavailable; the worker purges expired
 records on each pass. Phone removal preserves retained history. Calls made before
-capture was enabled are unavailable.
+capture was enabled require a private, evidence-backed recovery; there is no
+automatic historical lookup.
 
 ## What is captured
 
@@ -64,19 +65,27 @@ image, and has write access only to the dedicated event spool under
 `ASTERISK_LOG_DIR/cel-custom`. PBX startup creates that directory as its own user,
 mode 0700. The web/portal containers do not receive the spool mount.
 
-For an existing host-owned deployment receiver, an operator must incorporate the
-two overlays, pull/start/recreate `call-log` after web migrations and PBX startup,
-and include it in service verification. This repository does not overwrite the
-installed host receiver. Review that host change before the first production
-rollout; this feature PR does not deploy it. Keep subsequent worker releases in
-step with web/portal releases.
+The guarded receiver supports the host-owned `CALL_LOG_ENABLED=1` setting.
+Install a reviewed copy of `deploy/automation/receive.sh` outside the checkout
+before setting it in the private host `config.sh`. The repository never overwrites
+the installed receiver automatically. Enable it only after preparing the private
+spool and reviewing the CEL configuration. The flag is not accepted from SSH or
+the application environment.
+
+When enabled, all receiver modes add both overlays, pull the worker using the
+validated web image digest before migrations, and start it after web readiness
+and PBX configuration reload. Deployment waits for the worker health check and
+verifies a successful ingestion pass within the last minute. Pull, startup and
+health failures preserve the existing operator recovery latch. The worker updates
+with each application release. Merely starting it manually leaves future image
+updates dependent on installing and enabling the reviewed receiver.
 
 After restarting Asterisk with the overlay, verify privately:
 
 ```sh
 docker compose <deployment overlays> exec -T asterisk asterisk -rx 'cel show status'
 docker compose <deployment overlays> exec -T asterisk asterisk -rx 'module show like cel_custom'
-docker compose <deployment overlays> up -d --no-build --pull never call-log
+docker compose <deployment overlays> up -d --no-build --pull never --no-deps --wait call-log
 ```
 
 `cel show status` must show enabled logging, USER_DEFINED, BRIDGE_ENTER,
@@ -111,12 +120,65 @@ copies expire with spool rotation and are not reimported for a deleted family.
 Backups follow the deployment's backup expiry policy. Never include real events,
 call history, generated dialplans or database snapshots in GitHub artifacts.
 
+## Recovering historical calls
+
+`recover_call_log` accepts a private JSON manifest prepared and reviewed by an
+operator. It does not parse arbitrary console logs or use today's phone assignment
+to infer historical ownership. Retain the source excerpts and attribution evidence
+outside the checkout, owner-readable only. Verify family ownership at the call time
+from a contemporaneous snapshot or unchanged ownership records. Omit any call whose
+family cannot be established. Never import service/test calls.
+
+Use a stable SHA-256 `source_id` for the PBX instance/recording epoch and a stable
+SHA-256 `record_id` for each logical call (each conference participation separately).
+Do not use an export filename or file checksum as the identity: overlapping exports
+must reuse these IDs. `evidence_sha256` fingerprints the supporting private evidence.
+Only recover the pre-capture interval; records already captured by CEL must be
+excluded manually because console channel IDs cannot be reliably matched to CEL
+unique IDs. The separate recovery namespace prevents overwriting live records,
+not semantic duplicates from incorrectly identified inputs.
+
+The manifest has `version: 1`, `source_id`, `attribution_reviewed: true` and a
+`calls` array. Each call supplies:
+
+- `record_id`, `evidence_sha256`, zoned ISO `started_at`, and `ended_at` (or null).
+- `outcome`: answered, unanswered, busy, failed, blocked, or incomplete.
+- `duration_seconds`: measured connected time for answered calls, zero for proven
+  non-connected outcomes, and null for incomplete evidence.
+- `views`: historical snapshots with `family_id`, `kind` (call, conference, blocked),
+  `counterpart`, and `phones`. Each phone has `key` (e.g. `device:101`), `name`,
+  `person`, and incoming/outgoing `direction`. Use only historically authorized
+  labels; blocked counterparts must be exactly `Caller details hidden`.
+
+An answer line alone cannot establish the complete connected interval. Missing
+bridge or completion evidence must remain incomplete, with no guessed duration.
+A known incomplete call may have an observed end time, or null if it is unknown.
+The operator attestation is required; validation cannot prove that a label, ownership
+claim or outcome faithfully represents the original evidence.
+
+After taking a private database backup, validate on the deployed reviewed release:
+
+```sh
+python manage.py recover_call_log /private/recovery.json
+python manage.py recover_call_log /private/recovery.json --apply
+```
+
+The default dry run exercises the same database constraints and rolls back all
+writes. The explicit apply is atomic for the whole batch. Identical replay is a
+no-op; a changed snapshot for the same identity rejects the batch rather than
+rewriting history. Missing families reject new imports; replay cannot recreate a
+deleted family's entries. Removed phones can retain their verified snapshots.
+Calls outside the configured retention window are skipped. Recovery fingerprints
+expire with that same call date. The command prints counts only, never private
+labels, paths or evidence. Keep the manifest and evidence under the same private
+retention/deletion policy as operational call-history backups.
+
 ## Validation
 
 Run the ingestion/access tests and the opt-in disposable PBX test:
 
 ```sh
-uv run --frozen python manage.py test directory.tests.test_call_log directory.tests.asterisk.test_call_history --noinput
+uv run --frozen python manage.py test directory.tests.test_call_log directory.tests.test_call_log_recovery directory.tests.asterisk.test_call_history --noinput
 FRONTPORCH_PBX_TEST=1 uv run --frozen python manage.py test directory.tests.test_call_log_pbx --noinput
 ```
 

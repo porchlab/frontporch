@@ -31,6 +31,7 @@ asterisk_image="ghcr.io/porchlab/frontporch-asterisk@$asterisk_digest"
 policy_dir=$(CDPATH= cd -P -- "$(dirname -- "$0")" && pwd) || exit 1
 # This file is private operator configuration, never supplied by the caller.
 . "$policy_dir/config.sh"
+case "${CALL_LOG_ENABLED:-0}" in 0|1) ;; *) echo 'Invalid host call-log setting.'; exit 64 ;; esac
 case "${WP816_VPN_ENABLED:-0}" in 0|1) ;; *) echo 'Invalid host VPN enable setting.'; exit 64 ;; esac
 case "${WP816_ENROLLMENT_ENABLED:-0}" in 0|1) ;; *) echo 'Invalid host enrollment setting.'; exit 64 ;; esac
 if [ "${WP816_ENROLLMENT_ENABLED:-0}" = 1 ] && [ "${WP816_VPN_ENABLED:-0}" != 1 ]; then
@@ -53,6 +54,10 @@ git_tool() {
         "$GIT_IMAGE" -c safe.directory=/workspace -c core.hooksPath=/dev/null "$@"
 }
 compose() {
+    # Optional arguments precede the compose subcommand; registry overlay is last.
+    if [ "${CALL_LOG_ENABLED:-0}" = 1 ]; then
+        set -- -f "$CHECKOUT/compose.call-log.yaml" -f "$CHECKOUT/compose.call-log.registry.yaml" "$@"
+    fi
     if [ "${WP816_ENROLLMENT_ENABLED:-0}" = 1 ]; then
         "$DOCKER" compose --project-name "$PROJECT" --project-directory "$CHECKOUT" \
             --env-file "$CHECKOUT/.env" --env-file "$images" -f "$CHECKOUT/compose.yaml" \
@@ -110,6 +115,9 @@ deploy() {
     if [ "${WP816_ENROLLMENT_ENABLED:-0}" = 1 ]; then
         compose pull phone-provisioner phone-profiles
     fi
+    if [ "${CALL_LOG_ENABLED:-0}" = 1 ]; then
+        compose pull call-log
+    fi
     # Inspect metadata, never execute an image to validate it. Registry writers
     # remain trusted publishers; these labels are consistency checks.
     [ "$("$DOCKER" image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$web_image")" = "$revision" ]
@@ -141,6 +149,10 @@ deploy() {
         attempt=$((attempt + 1)); [ "$attempt" -lt 30 ]; sleep 2
     done
     compose exec -T web python manage.py render_asterisk_config --reload
+    if [ "${CALL_LOG_ENABLED:-0}" = 1 ]; then
+        stage call-log
+        compose up -d --no-build --pull never --no-deps --wait --wait-timeout 180 call-log
+    fi
     if [ "${WP816_VPN_ENABLED:-0}" = 1 ]; then
         stage vpn
         compose up -d --no-build --pull never --no-deps vpn-reconciler
@@ -187,6 +199,13 @@ deploy() {
         done
         container=$(compose ps -q phone-profiles)
         [ "$("$DOCKER" inspect --format '{{.State.Health.Status}}' "$container")" = healthy ]
+    fi
+    if [ "${CALL_LOG_ENABLED:-0}" = 1 ]; then
+        container=$(compose ps --all -q call-log)
+        [ -n "$container" ]
+        [ "$("$DOCKER" inspect --format '{{.State.Status}}' "$container")" = running ]
+        [ "$("$DOCKER" inspect --format '{{.State.Health.Status}}' "$container")" = healthy ]
+        compose exec -T call-log python manage.py check_call_log_worker
     fi
     cp "$images" "$STATE_DIR/deployed-images.env.tmp"
     mv "$STATE_DIR/deployed-images.env.tmp" "$STATE_DIR/deployed-images.env"
