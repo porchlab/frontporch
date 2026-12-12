@@ -1,4 +1,14 @@
 "use strict";
+// Hidden custom dates must not block a preset through native date validation.
+document.addEventListener("change", event => {
+  const field = event.target;
+  if (field.name !== "period") return;
+  const form = field.closest(".call-log-filters");
+  if (!form) return;
+  form.querySelectorAll('input[type="date"]').forEach(input => {
+    input.disabled = field.value !== "custom";
+  });
+});
 document.addEventListener("submit", event => {
   const message = event.target.dataset.confirm;
   if (message && !window.confirm(message)) event.preventDefault();

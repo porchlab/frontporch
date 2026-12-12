@@ -13,10 +13,12 @@ from django.template.loader import get_template
 from django.template.loader_tags import BlockNode
 
 from directory import forms
+from directory.call_log_views import CallLogFilters
 from directory.templatetags.portal_tags import ICONS
 
 
 FORM_CLASSES = {
+    "call_log": CallLogFilters,
     "signup": forms.ParentRegistrationForm,
     "login": forms.ParentAuthenticationForm,
     "join": forms.GuardianJoinForm,

@@ -6,8 +6,14 @@
 {% if delayed %}<div class="info-strip" role="status"><p>Call history may be delayed. Previously collected calls are shown below.</p></div>{% endif %}
 <form method="get" class="call-log-filters panel">
     {{ filter_form.non_field_errors }}
-    {% for field in filter_form %}<div class="form-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}
-    <div class="inline-actions"><button class="button" type="submit">Filter calls</button><a class="text-button" href="{% url 'directory:call_log' %}">Clear filters</a></div>
+    <div class="call-log-filter-fields">
+        {% for field in filter_form %}{% if field.name != 'start' and field.name != 'end' %}<div class="field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endif %}{% endfor %}
+    </div>
+    <div class="call-log-custom">
+        <div class="field">{{ filter_form.start.label_tag }}{{ filter_form.start }}{{ filter_form.start.errors }}</div>
+        <div class="field">{{ filter_form.end.label_tag }}{{ filter_form.end }}{{ filter_form.end.errors }}</div>
+    </div>
+    <div class="inline-actions call-log-actions"><button class="button" type="submit">Filter calls</button><a class="text-button" href="{% url 'directory:call_log' %}">Clear filters</a></div>
 </form>
 {% timezone portal_timezone %}
 <div class="call-log-list">

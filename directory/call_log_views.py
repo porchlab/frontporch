@@ -17,12 +17,28 @@ from .views import _require_parent
 
 
 class CallLogFilters(forms.Form):
+    period = forms.ChoiceField(
+        label="Time period",
+        choices=[
+            ("14d", "Last 14 days"),
+            ("today", "Today"),
+            ("yesterday", "Yesterday"),
+            ("7d", "Last 7 days"),
+            ("30d", "Last 30 days"),
+            ("month", "This month"),
+            ("last_month", "Last month"),
+            ("all", "All retained history"),
+            ("custom", "Custom range"),
+        ],
+    )
     device = forms.ChoiceField(label="Phone", required=False)
     start = forms.DateField(
-        label="From", required=False, widget=forms.DateInput(attrs={"type": "date"})
+        label="From", required=False,
+        widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
     )
     end = forms.DateField(
-        label="Through", required=False, widget=forms.DateInput(attrs={"type": "date"})
+        label="Through", required=False,
+        widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
     )
     direction = forms.ChoiceField(
         required=False,
@@ -36,8 +52,31 @@ class CallLogFilters(forms.Form):
         required=False, choices=[("", "All outcomes"), *CallLogEntry.Outcome.choices]
     )
 
-    def __init__(self, *args, device_choices, **kwargs):
-        super().__init__(*args, **kwargs)
+    def __init__(self, data, *, device_choices, today):
+        data = data.copy()
+        # Existing links with explicit dates remain custom ranges.
+        period = data.get("period") or (
+            "custom" if data.get("start") or data.get("end") else "14d"
+        )
+        data["period"] = period
+        if period != "custom":
+            start, end = None, today
+            if period in {"7d", "14d", "30d"}:
+                start = today - timedelta(days=int(period[:-1]) - 1)
+            elif period == "today":
+                start = today
+            elif period == "yesterday":
+                start = end = today - timedelta(days=1)
+            elif period == "month":
+                start = today.replace(day=1)
+            elif period == "last_month":
+                end = today.replace(day=1) - timedelta(days=1)
+                start = end.replace(day=1)
+            elif period == "all":
+                end = None
+            data["start"] = start.isoformat() if start else ""
+            data["end"] = end.isoformat() if end else ""
+        super().__init__(data, label_suffix="")
         self.fields["device"].choices = [("", "All phones"), *device_choices]
 
     def clean(self):
@@ -70,7 +109,9 @@ def call_log(request):
     ):
         labels[phone.device_key] = f"{phone.name} · {phone.person}"
     form = CallLogFilters(
-        request.GET, device_choices=sorted(labels.items(), key=lambda item: item[1])
+        request.GET,
+        device_choices=sorted(labels.items(), key=lambda item: item[1]),
+        today=timezone.localdate(timezone=zone),
     )
     if form.is_valid():
         data = form.cleaned_data
@@ -103,6 +144,10 @@ def call_log(request):
             "%b %d, %Y · %-I:%M %p %Z"
         )
     query = request.GET.copy()
+    query["period"] = form.data["period"]
+    if form.data["period"] != "custom":
+        query.pop("start", None)
+        query.pop("end", None)
     query.pop("page", None)
     worker = CallLogWorker.objects.filter(name=settings.CALL_LOG_SOURCE).first()
     delayed = (
