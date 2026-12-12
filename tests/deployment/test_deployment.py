@@ -268,6 +268,7 @@ case "$*" in
   *'pg_dump'*) echo archive;;
   *'ps -q wireguard'*) echo wireguard-container;;
   *'ps -q phone-profiles'*) echo profile-container;;
+  *'ps --all -q call-log'*) echo call-log-container;;
   *'ps --all -q'*|*'ps -q db'*) echo container;;
   *'.State.Status'*) echo running;;
   *'.State.Health.Status'*)
@@ -276,6 +277,8 @@ case "$*" in
       mkdir "$(dirname "$0")/state/stage"
     fi
     case "$*" in
+      *call-log-container*)
+        if [ -f "$(dirname "$0")/call-log-unhealthy" ]; then echo unhealthy; exit 0; fi;;
       *wireguard-container*)
         if [ -f "$(dirname "$0")/vpn-unhealthy" ]; then echo unhealthy; exit 0; fi;;
     esac
@@ -368,6 +371,57 @@ exit 0
         self.assertFalse((self.state / "lock").exists())
         self.assertNotIn("compose.wireguard", calls)
         self.assertNotIn("vpn-reconciler", calls)
+
+    def enable_call_log(self, value="1"):
+        with (self.root / "config.sh").open("a") as stream:
+            stream.write(f"\nCALL_LOG_ENABLED={value}\n")
+
+    def test_invalid_call_log_setting_is_rejected_before_docker(self):
+        self.enable_call_log("unexpected")
+        self.assertNotEqual(self.run_receiver().returncode, 0)
+        self.assertFalse(self.calls.exists())
+
+    def test_call_log_in_all_host_modes_uses_verified_image_and_waits_for_pbx(self):
+        self.enable_call_log()
+        for mode in ("base", "vpn", "enrollment"):
+            if mode == "vpn":
+                self.enable_vpn()
+            if mode == "enrollment":
+                with (self.root / "config.sh").open("a") as stream:
+                    stream.write("\nWP816_ENROLLMENT_ENABLED=1\n")
+            self.calls.unlink(missing_ok=True)
+            result = self.run_receiver()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            calls = self.calls.read_text()
+            stages = ["pull call-log", "org.opencontainers.image.revision", "pg_dump",
+                      "--wait-timeout 180 web", "render_asterisk_config",
+                      "--wait-timeout 180 call-log", "check_call_log_worker"]
+            self.assertEqual(sorted(calls.index(stage) for stage in stages), [calls.index(stage) for stage in stages])
+            startups = [line for line in calls.splitlines() if " up -d " in line]
+            self.assertTrue(all("compose.call-log.yaml" in line and "compose.call-log.registry.yaml" in line for line in startups))
+            self.assertTrue(all("--no-build --pull never --no-deps" in line for line in startups))
+            self.assertNotIn("up -d db", calls)
+
+    def test_call_log_failures_keep_recovery_latch(self):
+        self.enable_call_log()
+        for failure, forbidden in (("pull call-log", "pg_dump"),
+                                   ("--wait-timeout 180 call-log", "verify_http.py"),
+                                   ("check_call_log_worker", None)):
+            (self.root / "fail").write_text(failure)
+            self.calls.unlink(missing_ok=True)
+            (self.state / "failed").unlink(missing_ok=True)
+            self.assertNotEqual(self.run_receiver().returncode, 0)
+            if forbidden:
+                self.assertNotIn(forbidden, self.calls.read_text())
+            self.assertTrue((self.state / "failed").exists())
+            self.assertFalse((self.state / "deployed-revision").exists())
+
+    def test_call_log_unhealthy_cannot_mark_deployment_complete(self):
+        self.enable_call_log()
+        (self.root / "call-log-unhealthy").touch()
+        self.assertNotEqual(self.run_receiver().returncode, 0)
+        self.assertTrue((self.state / "failed").exists())
+        self.assertFalse((self.state / "deployed-revision").exists())
 
     def enable_vpn(self, value="1"):
         with (self.root / "config.sh").open("a") as stream:

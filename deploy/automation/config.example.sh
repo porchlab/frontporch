@@ -16,3 +16,6 @@ GIT_IMAGE=alpine/git@sha256:8d6ede0b29c666ac111c732468c4d758c1c08f054f211dd98f15
 
 # Requires reviewed receiver install, VPN enabled, private spool and GDMS env.
 WP816_ENROLLMENT_ENABLED=0
+
+# Requires reviewed receiver install and private Asterisk CEL spool.
+CALL_LOG_ENABLED=0
