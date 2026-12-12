@@ -19,7 +19,8 @@
             <aside class="emergency-banner" aria-label="Emergency calling notice">
                 {% icon 'info' %}
                 <p>
-                    <strong>FrontPorch cannot call 911.</strong> Emergency calling is not supported. Keep another phone available for emergencies.
+                    {% if portal_parent.family.voip_account.emergency_verified_at %}<strong>911 is configured for your registered home address.</strong> Keep another phone available during power or internet outages.
+                    {% else %}<strong>FrontPorch cannot call 911.</strong> Emergency calling is not supported. Keep another phone available for emergencies.{% endif %}
                 </p>
                 {% if portal_parent %}
                     <form method="post" action="{% url 'directory:preference' 'emergency' %}">

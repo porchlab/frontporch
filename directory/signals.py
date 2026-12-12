@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db.models.signals import m2m_changed, post_delete, post_save, pre_delete
 from django.dispatch import receiver
 
@@ -17,6 +18,7 @@ from directory.models import (
     ExternalPhoneNumber,
     Family,
     FamilyContact,
+    FamilyVoipAccount,
     Parent,
     PublicPhoneNumber,
     WireGuardPeer,
@@ -25,6 +27,8 @@ from directory.models import (
 
 @receiver(post_save, sender=ChildConnection)
 @receiver(post_delete, sender=ChildConnection)
+@receiver(post_save, sender=FamilyVoipAccount)
+@receiver(post_delete, sender=FamilyVoipAccount)
 @receiver(post_save, sender=Family)
 @receiver(post_save, sender=Parent)
 @receiver(post_save, sender=Child)
@@ -84,3 +88,10 @@ def cancel_group_invitations_after_child_deletion(**kwargs):
 @receiver(pre_delete, sender=Child)
 def lock_groups_before_child_deletion(instance, **kwargs):
     lock_conference_groups(instance.conference_groups.values_list("pk", flat=True))
+
+@receiver(post_save, sender=settings.AUTH_USER_MODEL)
+def apply_forwarding_after_user_status_change(instance, created, update_fields, **kwargs):
+    if created or (update_fields is not None and "is_active" not in update_fields):
+        return
+    if FamilyVoipAccount.objects.filter(forwarding_guardian__user_id=instance.pk).exists():
+        schedule_asterisk_configuration_apply()

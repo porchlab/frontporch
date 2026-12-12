@@ -2,6 +2,8 @@ from dataclasses import dataclass, field
 import hashlib
 import json
 
+from .family_trunk import FamilyTrunk
+
 import phonenumbers
 
 from directory.timezones import validate_timezone
@@ -326,6 +328,7 @@ class AsteriskConfiguration:
     public_inbound_numbers: tuple[PublicInboundNumber, ...] = ()
     spoken_prompts: tuple[SpokenPrompt, ...] = ()
     text_to_speech_settings: TextToSpeechSettings | None = None
+    family_trunks: tuple[FamilyTrunk, ...] = ()
 
     call_contact_names: dict = field(default_factory=dict)
 
