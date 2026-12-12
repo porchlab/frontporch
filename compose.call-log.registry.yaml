@@ -1,0 +1,4 @@
+services:
+  call-log:
+    build: !reset null
+    image: ${FRONTPORCH_WEB_IMAGE:?set the release image digest}

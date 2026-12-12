@@ -1,3 +1,4 @@
+from directory.tests.factories import routing_without_call_metadata
 from datetime import time
 from unittest.mock import patch
 
@@ -59,7 +60,7 @@ class ParentCallingTests(TestCase):
 
     def rendered_context(self, source=None):
         configuration = build_asterisk_configuration()
-        rendered = AsteriskConfigRenderer().render_extensions(configuration)
+        rendered = routing_without_call_metadata(AsteriskConfigRenderer().render_extensions(configuration))
         username = (source or self.source).sip_username
         return rendered.split(f"[frontporch-{username}]\n", 1)[1].split("\n[", 1)[0]
 
@@ -106,9 +107,9 @@ class ParentCallingTests(TestCase):
         context = self.rendered_context()
         self.assertNotIn("Set(CALLERID(", context)
         self.assertIn("b(frontporch-outbound-caller-id^s^1(2025550199))", context)
-        rendered = AsteriskConfigRenderer().render_extensions(
+        rendered = routing_without_call_metadata(AsteriskConfigRenderer().render_extensions(
             build_asterisk_configuration()
-        )
+        ))
         handler = rendered.split("[frontporch-outbound-caller-id]\n", 1)[1].split(
             "\n[", 1
         )[0]

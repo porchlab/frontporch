@@ -277,3 +277,10 @@ WP816_FIRMWARE_SHA256 = os.environ.get("WP816_FIRMWARE_SHA256", "") or (
     "591babdf593e084a7d398740cf9d35bf446fcaae96f30235781e7cca64d59be9"
     if WP816_FIRMWARE_VERSION == "1.0.3.39" else ""
 )
+
+# Call metadata is private. The importer and portal share this retention limit.
+CALL_LOG_RETENTION_DAYS = int(os.environ.get("CALL_LOG_RETENTION_DAYS", "90"))
+if not 1 <= CALL_LOG_RETENTION_DAYS <= 3650:
+    raise ValueError("CALL_LOG_RETENTION_DAYS must be between 1 and 3650")
+CALL_LOG_DIRECTORY = os.environ.get("CALL_LOG_DIRECTORY", "/var/log/asterisk/cel-custom")
+CALL_LOG_SOURCE = os.environ.get("CALL_LOG_SOURCE", "local")

@@ -1,3 +1,4 @@
+from directory.tests.factories import routing_without_call_metadata
 import tempfile
 import stat
 from dataclasses import replace
@@ -156,7 +157,7 @@ class AsteriskConfigRendererTests(SimpleTestCase):
         self.assertNotIn("16465550100", content)
 
     def test_extensions_allow_only_rendered_rules(self):
-        content = self.renderer.render_extensions(self.configuration)
+        content = routing_without_call_metadata(self.renderer.render_extensions(self.configuration))
 
         self.assertTrue(content.startswith(GENERATED_HEADER))
         self.assertIn("[frontporch-alex]", content)
@@ -190,7 +191,7 @@ class AsteriskConfigRendererTests(SimpleTestCase):
             conference_routes=(conference,),
         )
 
-        content = self.renderer.render_extensions(configuration)
+        content = routing_without_call_metadata(self.renderer.render_extensions(configuration))
 
         self.assertEqual(content.count("exten => 4444,1,"), 2)
         self.assertIn("${LOCK(frontporch-7)}", content)
@@ -234,7 +235,7 @@ class AsteriskConfigRendererTests(SimpleTestCase):
             ),
         )
 
-        content = self.renderer.render_extensions(configuration)
+        content = routing_without_call_metadata(self.renderer.render_extensions(configuration))
 
         self.assertIn(
             "exten => 3,1,NoOp(Joining FrontPorch conference Friends)",
@@ -266,13 +267,13 @@ class AsteriskConfigRendererTests(SimpleTestCase):
                 ConferenceMember(2, "Emma", ("102",), (self.emma_endpoint,)),
             ),
         )
-        content = self.renderer.render_extensions(
+        content = routing_without_call_metadata(self.renderer.render_extensions(
             AsteriskConfiguration(
                 endpoints=(self.alex_endpoint, self.emma_endpoint),
                 dialplan_rules=(),
                 conference_routes=(conference,),
             )
-        )
+        ))
 
         self.assertIn("[frontporch-conference-7-invite]", content)
         self.assertIn("exten => 102,1,NoOp(Retrying Emma for Friends)", content)
@@ -302,13 +303,13 @@ class AsteriskConfigRendererTests(SimpleTestCase):
                 ConferenceMember(2, "Emma", ("102",), (self.emma_endpoint,)),
             ),
         )
-        content = self.renderer.render_extensions(
+        content = routing_without_call_metadata(self.renderer.render_extensions(
             AsteriskConfiguration(
                 endpoints=(self.alex_endpoint, self.emma_endpoint, nonmember),
                 dialplan_rules=(),
                 conference_routes=(conference,),
             )
-        )
+        ))
 
         nonmember_context = content.split("[frontporch-luca]", 1)[1].split("[", 1)[0]
         self.assertNotIn("exten => 4444,1,", nonmember_context)
@@ -339,7 +340,7 @@ class AsteriskConfigRendererTests(SimpleTestCase):
             ),
         )
 
-        content = self.renderer.render_extensions(configuration)
+        content = routing_without_call_metadata(self.renderer.render_extensions(configuration))
 
         self.assertIn("frontporch-landline-inbound-1-1,s,1", content)
         self.assertIn(
@@ -374,7 +375,7 @@ class AsteriskConfigRendererTests(SimpleTestCase):
             ),
         )
 
-        content = self.renderer.render_extensions(configuration)
+        content = routing_without_call_metadata(self.renderer.render_extensions(configuration))
 
         self.assertIn(
             "exten => 102,1,Dial(PJSIP/emma&PJSIP/emma-linphone,30)",
@@ -411,7 +412,7 @@ class AsteriskConfigRendererTests(SimpleTestCase):
             ),
         )
 
-        content = self.renderer.render_extensions(configuration)
+        content = routing_without_call_metadata(self.renderer.render_extensions(configuration))
 
         self.assertIn(
             "exten => 2,1,Dial(PJSIP/emma&PJSIP/emma-linphone,30)",
@@ -455,7 +456,7 @@ class AsteriskConfigRendererTests(SimpleTestCase):
             ),
         )
 
-        content = self.renderer.render_extensions(configuration)
+        content = routing_without_call_metadata(self.renderer.render_extensions(configuration))
 
         self.assertIn(
             "same => n(approved-12025550199-1),Dial("
@@ -476,7 +477,7 @@ class AsteriskConfigRendererTests(SimpleTestCase):
             ),
         )
 
-        content = self.renderer.render_extensions(configuration)
+        content = routing_without_call_metadata(self.renderer.render_extensions(configuration))
 
         self.assertIn("[frontporch-alex]", content)
         self.assertIn("exten => 2222,1,Dial(PJSIP/16465550100@voipms-endpoint,30)", content)
@@ -510,7 +511,7 @@ class AsteriskConfigRendererTests(SimpleTestCase):
             ),
         )
 
-        content = self.renderer.render_extensions(configuration)
+        content = routing_without_call_metadata(self.renderer.render_extensions(configuration))
 
         self.assertIn(
             "exten => 2222,1,Set(CALLERID(num)=2025550199)\n"
@@ -529,7 +530,7 @@ class AsteriskConfigRendererTests(SimpleTestCase):
         )
 
     def test_extensions_include_public_inbound_did_test_context(self):
-        content = self.renderer.render_extensions(self.configuration)
+        content = routing_without_call_metadata(self.renderer.render_extensions(self.configuration))
 
         self.assertIn("[frontporch-public-inbound]", content)
         self.assertIn(
@@ -584,7 +585,7 @@ class AsteriskConfigRendererTests(SimpleTestCase):
             ),
         )
 
-        content = self.renderer.render_extensions(configuration)
+        content = routing_without_call_metadata(self.renderer.render_extensions(configuration))
 
         self.assertIn(
             'same => n,GotoIf($["${CALLERID(num)}" = "2125550100"]?frontporch-inbound-1-1,s,1)',
@@ -640,7 +641,7 @@ class AsteriskConfigRendererTests(SimpleTestCase):
             public_inbound_numbers=(PublicInboundNumber(1, "+12025550199", "Shared"),),
         )
         context = self.context_content(
-            self.renderer.render_extensions(configuration), "frontporch-inbound-1-1"
+            routing_without_call_metadata(self.renderer.render_extensions(configuration)), "frontporch-inbound-1-1"
         )
         self.assertIn("exten => 1,1,Dial(PJSIP/child-1&PJSIP/child-1-extra,30,r(ring))", context)
         self.assertIn("exten => 9,1,Dial(PJSIP/child-9,30,r(ring))", context)
@@ -678,7 +679,7 @@ class AsteriskConfigRendererTests(SimpleTestCase):
             ),
         )
 
-        content = self.renderer.render_extensions(configuration)
+        content = routing_without_call_metadata(self.renderer.render_extensions(configuration))
 
         self.assertIn(
             'same => n,GotoIf($["${CALLERID(num)}" = "6465550100"]?frontporch-landline-inbound-1-1,s,1)',
@@ -763,7 +764,7 @@ class AsteriskConfigRendererTests(SimpleTestCase):
             ),
         )
 
-        content = self.renderer.render_extensions(configuration)
+        content = routing_without_call_metadata(self.renderer.render_extensions(configuration))
 
         self.assertIn(
             "exten => 1,1,Dial(PJSIP/rowan-phone&PJSIP/rowan-softphone,30,r(ring))",
@@ -822,7 +823,7 @@ class AsteriskConfigRendererTests(SimpleTestCase):
             ),
         )
 
-        content = self.renderer.render_extensions(configuration)
+        content = routing_without_call_metadata(self.renderer.render_extensions(configuration))
         context = self.context_content(content, "frontporch-landline-inbound-1-1")
 
         self.assertIn(" same => n,Set(FRONTPORCH_MENU_ATTEMPT=1)", context)
@@ -870,7 +871,7 @@ class AsteriskConfigRendererTests(SimpleTestCase):
             ),
         )
 
-        content = self.renderer.render_extensions(configuration)
+        content = routing_without_call_metadata(self.renderer.render_extensions(configuration))
 
         self.assertIn(
             'same => n,GotoIf($["${CALLERID(num)}" = "6465550100"]?approved-landline-12025550199-1)',
@@ -921,7 +922,7 @@ class AsteriskConfigRendererTests(SimpleTestCase):
             ),
         )
 
-        content = self.renderer.render_extensions(configuration)
+        content = routing_without_call_metadata(self.renderer.render_extensions(configuration))
         context = self.context_content(content, "frontporch-landline-inbound-1-1")
 
         self.assertIn("exten => 3,1,Set(CALLERID(num)=2025550199)", context)
@@ -968,7 +969,7 @@ class AsteriskConfigRendererTests(SimpleTestCase):
             ),
         )
 
-        content = self.renderer.render_extensions(configuration)
+        content = routing_without_call_metadata(self.renderer.render_extensions(configuration))
 
         self.assertIn(
             "same => n(approved-landline-12025550199-1),Dial("
@@ -1005,7 +1006,7 @@ class AsteriskConfigRendererTests(SimpleTestCase):
             ),
         )
 
-        content = self.renderer.render_extensions(configuration)
+        content = routing_without_call_metadata(self.renderer.render_extensions(configuration))
 
         self.assertLess(
             content.index("approved-landline-12025550199-1"),
@@ -1085,7 +1086,7 @@ class AsteriskConfigRendererTests(SimpleTestCase):
             ),
         )
 
-        content = self.renderer.render_extensions(configuration)
+        content = routing_without_call_metadata(self.renderer.render_extensions(configuration))
 
         self.assertIn("exten => 201,1,Dial(PJSIP/mara,30)", content)
         self.assertIn("exten => 101,1,Dial(PJSIP/alex,30)", content)

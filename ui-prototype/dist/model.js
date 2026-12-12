@@ -50,6 +50,11 @@ const Demo = (() => {
       contacts:[{id:"grandma", name:"Grandma June", phone:"+12025550142", notes:"Grandparent", extension:"6100"},
         {id:"drew", name:"Drew’s mobile", phone:"+12025550163", notes:"", extension:"6101"}],
       contactExtensions:{"+12025550142":"6100", "+12025550163":"6101"}, groups:[],
+      callHistory:[
+        {id:"sample-outgoing", familyId:"self", startedAt:new Date(Date.now()-3600000).toISOString(), counterpart:"Alex", outcome:"answered", duration:125, phones:[{key:"casey-phone", name:"Bedroom phone", person:"Casey", direction:"outgoing"}]},
+        {id:"sample-missed", familyId:"self", startedAt:new Date(Date.now()-7200000).toISOString(), counterpart:"Grandma June", outcome:"unanswered", duration:0, phones:[{key:"casey-phone", name:"Bedroom phone", person:"Casey", direction:"incoming"}]},
+        {id:"sample-blocked", familyId:"self", startedAt:new Date(Date.now()-86400000).toISOString(), counterpart:"Caller details hidden", outcome:"blocked", duration:0, phones:[{key:"casey-phone", name:"Bedroom phone", person:"Casey", direction:"incoming"}]},
+      ],
       activity:[{text:"You approved Casey’s connection with Alex.", time:"Yesterday"}],
     };
   }
@@ -446,8 +451,21 @@ const Demo = (() => {
     } catch { /* Storage may be unavailable; a fresh in-memory demo still works. */ }
     return seed();
   }
+  function callHistory(data, filters = {}, now = Date.now()) {
+    if (!actor(data)) return [];
+    const day = value => {
+      const parts = new Intl.DateTimeFormat('en-CA', {timeZone:data.timezone, year:'numeric', month:'2-digit', day:'2-digit'}).formatToParts(new Date(value));
+      return ['year','month','day'].map(type => parts.find(part => part.type === type).value).join('-');
+    };
+    if (filters.start && filters.end && filters.start > filters.end) throw new Error('Choose an end date on or after the start date.');
+    return (data.callHistory || []).filter(call => call.familyId === 'self' && new Date(call.startedAt).getTime() >= now - 90 * 86400000)
+      .filter(call => call.phones.some(phone => (!filters.device || phone.key === filters.device) && (!filters.direction || phone.direction === filters.direction)))
+      .filter(call => (!filters.outcome || call.outcome === filters.outcome) && (!filters.start || day(call.startedAt) >= filters.start) && (!filters.end || day(call.startedAt) <= filters.end))
+      .sort((a,b) => b.startedAt.localeCompare(a.startedAt) || b.id.localeCompare(a.id));
+  }
+
   function save(storage, data) { storage.setItem(STORAGE_KEY, JSON.stringify({version:VERSION, data})); }
-  return {VERSION, STORAGE_KEY, TIME_ZONE, validateTimezone, timezoneChoices, saveFamilyTimezone, id, same, assert, seed, actor, primaryOnly, findChild, findDevice, shortcutOwner, family, nextExtension,
+  return {callHistory, VERSION, STORAGE_KEY, TIME_ZONE, validateTimezone, timezoneChoices, saveFamilyTimezone, id, same, assert, seed, actor, primaryOnly, findChild, findDevice, shortcutOwner, family, nextExtension,
     reservePhone, saveChild, saveQuiet, listedFamilies, sendInvitation, acceptInvitation, destinations, phonebook, saveShortcut,
     normalizePhone, saveContact, inviteStatus, inviteGuardian, resendGuardian, joinGuardian, removeGuardian, saveProfile,
     saveGroup, sendGroupInvitation, acceptGroupInvitation, groupInvitationAction, migrateLegacy, load, save};

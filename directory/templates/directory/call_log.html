@@ -1,0 +1,29 @@
+{% extends "directory/base.html" %}
+{% load tz %}
+{% block content %}
+{% include "directory/heading.html" with heading="Your family's calls." subtitle="Incoming and outgoing calls from your family’s phones." %}
+<p class="section-footnote">Times shown in {{ portal_timezone }}. History is kept for {{ retention_days }} days.</p>
+{% if delayed %}<div class="info-strip" role="status"><p>Call history may be delayed. Previously collected calls are shown below.</p></div>{% endif %}
+<form method="get" class="call-log-filters panel">
+    {{ filter_form.non_field_errors }}
+    {% for field in filter_form %}<div class="form-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}
+    <div class="inline-actions"><button class="button" type="submit">Filter calls</button><a class="text-button" href="{% url 'directory:call_log' %}">Clear filters</a></div>
+</form>
+{% timezone portal_timezone %}
+<div class="call-log-list">
+{% for call in page %}
+<article class="panel call-log-row">
+    <div><h2>{{ call.counterpart }}</h2><p><time datetime="{{ call.started_at|date:'c' }}">{{ call.local_timestamp }}</time>{% if call.kind == 'conference' %} · Group call{% endif %}</p></div>
+    <ul class="call-log-phones">{% for phone in call.phones.all %}<li><strong>{{ phone.get_direction_display }}</strong> · {{ phone.name }} <span>({{ phone.person }})</span></li>{% endfor %}</ul>
+    <div><span class="pill {% if call.outcome == 'answered' %}green{% else %}neutral{% endif %}">{{ call.get_outcome_display }}</span><p>Connected time: {{ call.duration_display }}</p></div>
+</article>
+{% empty %}<div class="empty-state"><h3>No calls to show.</h3><p>Completed calls will appear here. Try changing the filters if you expected to see a call.</p></div>{% endfor %}
+</div>
+{% endtimezone %}
+{% if page.paginator.num_pages > 1 %}<nav class="inline-actions" aria-label="Call history pages">
+{% if page.has_previous %}<a class="button secondary" href="?{{ filter_query }}&amp;page={{ page.previous_page_number }}">Previous</a>{% endif %}
+<span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+{% if page.has_next %}<a class="button secondary" href="?{{ filter_query }}&amp;page={{ page.next_page_number }}">Next</a>{% endif %}
+</nav>{% endif %}
+<p class="section-footnote">Phone and contact names reflect the time of the call. A call that rings several phones appears once. Group calls show each participation or invitation separately. Blocked attempts hide caller details. Test calls are excluded.</p>
+{% endblock %}

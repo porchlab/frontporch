@@ -17,6 +17,7 @@ try { state = Demo.load(window.sessionStorage); } catch { state = Demo.seed(); }
 let section = "overview", detailId = "", inviteTab = "incoming", directoryQuery = "";
 let confirmAction = null, dialogReturnFocus = null, toastTimer;
 let inviteDraft = null;
+let callFilters = {}, callPage = 1;
 const currentParent = () => Demo.actor(state) || state.guardians.find(g => g.primary);
 const familyName = familyId => Demo.family(state, familyId)?.name || "Family";
 const names = ids => ids.map(key => Demo.findChild(state, key)?.name).filter(Boolean).join(", ");
@@ -113,11 +114,11 @@ function publicPage() {
   }
   return `<header class="landing-header">${brand()}<nav aria-label="Welcome"><a href="#how-it-works">How it works</a><a href="#login">Log in</a><a class="button small" href="#signup">Set up your family ${icon("arrow")}</a></nav></header><main id="main" class="public-main" tabindex="-1">${content}</main><footer class="landing-footer"><span>FrontPorch. A phone is a place.</span><span>Emergency calling is not available. Keep another phone for emergencies.</span></footer>`;
 }
-const NAV = [["overview", "home", "Overview"], ["children", "users", "Children & phones"], ["circle", "leaf", "Family connections"], ["directory", "search", "Family directory"], ["invites", "mail", "Invitations"], ["contacts", "book", "External contacts"], ["settings", "settings", "Family settings"]];
+const NAV = [["overview", "home", "Overview"], ["children", "users", "Children & phones"], ["circle", "leaf", "Family connections"], ["directory", "search", "Family directory"], ["invites", "mail", "Invitations"], ["calls", "phone", "Call log"], ["contacts", "book", "External contacts"], ["settings", "settings", "Family settings"]];
 function familyPage() {
   const parent = currentParent();
   const current = ["child", "shortcuts"].includes(section) ? "children" : section;
-  const page = ({overview, children:childrenPage, child:childPage, shortcuts:shortcutsPage, circle:connectionsPage, directory:directoryPage, invites:invitationsPage, contacts:contactsPage, settings:settingsPage})[section] || overview;
+  const page = ({overview, children:childrenPage, child:childPage, shortcuts:shortcutsPage, circle:connectionsPage, directory:directoryPage, invites:invitationsPage, contacts:contactsPage, calls:callLogPage, settings:settingsPage})[section] || overview;
   return `<div class="app-shell"><aside class="sidebar">${brand()}<div class="family-switch">${avatar(state.family)}<div><strong>${esc(state.family)} family</strong><span>Your private space</span></div></div><div class="nav-label">YOUR FRONT PORCH</div><nav aria-label="Family navigation">${NAV.map(([key, symbol, label]) => `<a class="nav-item ${current === key ? "active" : ""}" href="#family/${key}" ${current === key ? 'aria-current="page"' : ""}>${icon(symbol)}<span>${label}</span></a>`).join("")}</nav><div class="sidebar-bottom"><div class="profile">${avatar(parent.name, "yellow", "small-avatar")}<div><strong>${esc(parent.name)}</strong><span>${parent.primary ? "Primary guardian" : "Guardian"}</span></div></div></div></aside><div class="workspace"><header class="app-topbar"><span>My FrontPorch / ${NAV.find(n => n[0] === current)?.[2]}</span><div class="topbar-right"><span class="privacy-label">${icon("lock")} Only your family</span><a class="icon-button notification-button" href="#family/invites" aria-label="Invitations (${pendingCount()} waiting)">${icon("mail")}${pendingCount() ? '<span class="notification-dot"></span>' : ""}</a>${button("Log out", "logout", "", "text-button")}</div></header><main id="main" class="family-main" tabindex="-1">${page()}</main><footer class="app-footer"><span>${icon("shield")} Private by design. Connected by choice.</span><span>Emergency calling is not available.</span></footer></div></div>`;
 }
 function render() {
@@ -289,6 +290,8 @@ document.addEventListener("click", async event => {
   try {
     switch (action) {
       case "landing": case "logout": go("welcome"); break;
+      case "call-clear": callFilters = {}; callPage = 1; render(); break;
+      case "call-page": callPage = Number(id); render(); break;
       case "demo": go("overview"); break;
       case "signup": go("signup"); break;
       case "close": closeDialog(); break;
@@ -392,6 +395,8 @@ document.addEventListener("submit", event => {
   const data = new FormData(form), {form:kind, id = ""} = form.dataset;
   try {
     switch (kind) {
+      case "call-log":
+        callFilters = Object.fromEntries(["device", "start", "end", "direction", "outcome"].map(key => [key, data.get(key) || ""])); callPage = 1; render(); break;
       case "login": form.reset(); finish("You’re exploring your browser’s demo family.", "overview"); break;
       case "signup": {
         const values = formValues("signup", data);
@@ -404,7 +409,7 @@ document.addEventListener("submit", event => {
         Demo.saveFamilyTimezone(state, values.timezone);
         state.inviteCode = `FP-${Demo.id().replaceAll("-", "").slice(0, 24)}`;
         Object.assign(state.guardians[0], {name:values.display_name, email:values.email.toLowerCase(), phone, directoryVisible:values.directory_listed});
-        state.children = []; state.connections = []; state.invitations = []; state.contacts = []; state.contactExtensions = {}; state.groups = []; state.groupInvitations = []; state.activity = [];
+        state.children = []; state.connections = []; state.invitations = []; state.contacts = []; state.contactExtensions = {}; state.groups = []; state.groupInvitations = []; state.activity = []; state.callHistory = [];
         form.reset(); finish("Your family is set up. Add your first child next.", "overview"); break;
       }
       case "child": {
@@ -507,3 +512,18 @@ document.addEventListener("keydown", event => {
 });
 window.addEventListener("hashchange", route);
 route();
+
+function callLogPage() {
+  const outcomes = {answered:'Answered', unanswered:'Missed / unanswered', busy:'Busy', failed:'Failed', blocked:'Blocked', incomplete:'Incomplete information'};
+  let records = [], error = '';
+  try { records = Demo.callHistory(state, callFilters); } catch (problem) { error = problem.message; }
+  const phones = new Map();
+  Demo.callHistory(state).forEach(call => call.phones.forEach(phone => phones.set(phone.key, `${phone.name} · ${phone.person}`)));
+  const select = (name, label, options) => `<div class="form-field"><label for="call-${name}">${label}</label><select id="call-${name}" name="${name}">${options.map(([value,text]) => `<option value="${esc(value)}" ${callFilters[name] === value ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select></div>`;
+  const date = (name,label) => `<div class="form-field"><label for="call-${name}">${label}</label><input id="call-${name}" name="${name}" type="date" value="${esc(callFilters[name] || '')}"></div>`;
+  const pageCount = Math.max(1, Math.ceil(records.length / 25));
+  callPage = Math.min(Math.max(callPage, 1), pageCount);
+  const formatter = new Intl.DateTimeFormat('en-US', {timeZone:state.timezone, year:'numeric', month:'short', day:'numeric', hour:'numeric', minute:'2-digit', timeZoneName:'short'});
+  const rows = records.slice((callPage-1)*25, callPage*25).map(call => `<article class="panel call-log-row"><div><h2>${esc(call.outcome === 'blocked' ? 'Caller details hidden' : call.counterpart)}</h2><p><time datetime="${esc(call.startedAt)}">${esc(formatter.format(new Date(call.startedAt)))}</time>${call.kind === 'conference' ? ' · Group call' : ''}</p></div><ul class="call-log-phones">${call.phones.map(phone => `<li><strong>${phone.direction === 'incoming' ? 'Incoming' : 'Outgoing'}</strong> · ${esc(phone.name)} <span>(${esc(phone.person)})</span></li>`).join('')}</ul><div><span class="pill ${call.outcome === 'answered' ? 'green' : 'neutral'}">${esc(outcomes[call.outcome])}</span><p>Connected time: ${call.duration == null ? '—' : `${Math.floor(call.duration/60)}:${String(call.duration%60).padStart(2,'0')}`}</p></div></article>`).join('');
+  return `${heading("Your family's calls.", "Incoming and outgoing calls from your family’s phones.")}${note('These are fictional sample calls. The demo does not place or receive calls.')}<p class="section-footnote">Times shown in ${esc(state.timezone)}. History is kept for 90 days.</p><form data-form="call-log" class="call-log-filters panel">${error ? `<p class="form-error" role="alert">${esc(error)}</p>` : ''}${select('device','Phone',[['','All phones'],...phones])}${date('start','From')}${date('end','Through')}${select('direction','Direction',[['','Both directions'],['incoming','Incoming'],['outgoing','Outgoing']])}${select('outcome','Outcome',[['','All outcomes'],...Object.entries(outcomes)])}<div class="inline-actions"><button class="button" type="submit">Filter calls</button>${button('Clear filters','call-clear','','text-button')}</div></form><div class="call-log-list">${rows || empty('No calls to show.','Completed calls will appear here. Try changing the filters if you expected to see a call.')}</div>${pageCount > 1 ? `<nav class="inline-actions" aria-label="Call history pages">${callPage > 1 ? button('Previous','call-page',callPage-1) : ''}<span>Page ${callPage} of ${pageCount}</span>${callPage < pageCount ? button('Next','call-page',callPage+1) : ''}</nav>` : ''}<p class="section-footnote">Phone and contact names reflect the time of the call. A call that rings several phones appears once. Group calls show each participation or invitation separately. Blocked attempts hide caller details. Test calls are excluded.</p>`;
+}
