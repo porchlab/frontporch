@@ -259,8 +259,10 @@
 .call-log-filters { display:grid; gap:20px; margin:24px 0; }
 .call-log-filter-fields { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; }
 .call-log-filters .field { min-width:0; margin:0; }
-.call-log-filters input,.call-log-filters select { width:100%; min-width:0; height:46px; }
-.call-log-filters select { appearance:none; -webkit-appearance:none; padding-right:36px; background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%); background-position:calc(100% - 18px) 20px,calc(100% - 13px) 20px; background-size:5px 5px; background-repeat:no-repeat; }
+.call-log-filters .field > :is(input,select) { box-sizing:border-box; width:100%; min-width:0; height:46px; min-height:46px; max-height:46px; padding:0 13px; line-height:normal; appearance:none; -webkit-appearance:none; }
+.call-log-filters .field > select { padding-right:36px; background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%); background-position:calc(100% - 18px) calc(50% - 2px),calc(100% - 13px) calc(50% - 2px); background-size:5px 5px; background-repeat:no-repeat; }
+.call-log-filters input[type="date"]::-webkit-datetime-edit { padding:0; }
+.call-log-filters input[type="date"]::-webkit-date-and-time-value { text-align:left; }
 .call-log-custom { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; max-width:480px; }
 .call-log-filters .call-log-actions { justify-content:flex-start; gap:24px; }
 @supports selector(:has(*)) {
