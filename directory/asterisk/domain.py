@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import json
 
@@ -83,6 +83,7 @@ class SipEndpoint:
     child_id: int | None = None
     blackout_windows: tuple[BlackoutWindow, ...] = ()
     media_address: str = ""
+    device_name: str = ""
 
     @property
     def endpoint_name(self):
@@ -325,6 +326,8 @@ class AsteriskConfiguration:
     public_inbound_numbers: tuple[PublicInboundNumber, ...] = ()
     spoken_prompts: tuple[SpokenPrompt, ...] = ()
     text_to_speech_settings: TextToSpeechSettings | None = None
+
+    call_contact_names: dict = field(default_factory=dict)
 
 
 def caller_id_variants_for_number(normalized_number):

@@ -166,3 +166,10 @@ validation passed. All seven workspace pages rendered at 390 pixels without page
 overflow. Desktop visual inspection and a persisted browser shortcut save passed;
 the browser reported no console errors. Production hardware, provider calls, and
 SMTP delivery were not exercised; email paths use Django's test outbox in tests.
+
+## Family call log
+
+The portal includes a family-scoped call log with phone/date/direction/outcome
+filters and 90-day retention. Blocked attempts hide caller details. Historical
+phone labels survive removal and reassignment; guardian access is checked on
+every read. See [capture, deployment and recovery](operations/call-log.md).

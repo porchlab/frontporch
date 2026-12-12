@@ -67,6 +67,7 @@ def build_asterisk_configuration():
     endpoints = tuple(
         SipEndpoint(
             device_id=device.id,
+            device_name=device.friendly_name,
             owner_type=device.owner_type,
             owner_id=device.owner.id,
             owner_display_name=device.owner_display_name,
@@ -694,6 +695,10 @@ def build_asterisk_configuration():
                 )
 
     return AsteriskConfiguration(
+        call_contact_names={
+            (contact.family_id, contact.external_phone_number.normalized_number): contact.label
+            for contact in FamilyContact.objects.select_related("external_phone_number")
+        },
         endpoints=endpoints,
         landline_endpoints=landline_endpoints,
         outbound_caller_id=settings.ASTERISK_OUTBOUND_CALLER_ID,

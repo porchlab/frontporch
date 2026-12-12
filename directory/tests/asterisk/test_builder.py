@@ -1,3 +1,4 @@
+from directory.tests.factories import routing_without_call_metadata
 from directory.tests.factories import create_user
 from datetime import time
 
@@ -464,7 +465,7 @@ class AsteriskConfigurationBuilderTests(TestCase):
             {prompt.text for prompt in configuration.spoken_prompts},
             {"Dial 1 for Alex.", "Dial 2 for EM-uh.", MENU_EXTENSION_TEXT},
         )
-        content = AsteriskConfigRenderer().render_extensions(configuration)
+        content = routing_without_call_metadata(AsteriskConfigRenderer().render_extensions(configuration))
         for prompt in configuration.spoken_prompts:
             self.assertIn(f"Background({prompt.sound_name})", content)
 
@@ -475,7 +476,7 @@ class AsteriskConfigurationBuilderTests(TestCase):
             {rule.target_endpoint.child_id for rule in revoked.inbound_external_caller_rules},
             {self.alex.pk},
         )
-        self.assertNotIn("[frontporch-inbound-", AsteriskConfigRenderer().render_extensions(revoked))
+        self.assertNotIn("[frontporch-inbound-", routing_without_call_metadata(AsteriskConfigRenderer().render_extensions(revoked)))
 
     def test_external_menu_is_scoped_to_public_number_and_supports_landline_targets(self):
         public_number = PublicPhoneNumber.objects.create(
@@ -498,7 +499,7 @@ class AsteriskConfigurationBuilderTests(TestCase):
             {prompt.text for prompt in configuration.spoken_prompts},
             {"Dial 1 for Emma.", "Dial 2 for Luca.", MENU_EXTENSION_TEXT},
         )
-        content = AsteriskConfigRenderer().render_extensions(configuration)
+        content = routing_without_call_metadata(AsteriskConfigRenderer().render_extensions(configuration))
         context = content.split(f"[frontporch-inbound-{public_number.pk}-1]", 1)[1].split("\n[", 1)[0]
         self.assertIn("exten => 2,1,Dial(PJSIP/16465550100@voipms-endpoint,30,r(ring))", context)
         self.assertNotIn("exten => 101,", context)
@@ -930,7 +931,7 @@ class AsteriskConfigurationBuilderTests(TestCase):
             ],
         )
         self.assertEqual(parent_endpoint.blackout_windows, ())
-        content = AsteriskConfigRenderer().render_extensions(configuration)
+        content = routing_without_call_metadata(AsteriskConfigRenderer().render_extensions(configuration))
         for time_range, days in (
             ("20:30-23:59", "mon-fri"),
             ("00:00-07:30", "tue-sat"),
@@ -968,7 +969,7 @@ class AsteriskConfigurationBuilderTests(TestCase):
             {window.timezone for endpoint in configuration.landline_endpoints for window in endpoint.blackout_windows},
             {"America/Los_Angeles"},
         )
-        content = AsteriskConfigRenderer().render_extensions(configuration)
+        content = routing_without_call_metadata(AsteriskConfigRenderer().render_extensions(configuration))
         for source in (self.alex_device, self.emma_device):
             checks = content.split(f"[frontporch-{source.sip_username}]", 1)[1].split("\n[", 1)[0]
             # The source and destination's quiet hours both constrain this call.
@@ -985,7 +986,7 @@ class AsteriskConfigurationBuilderTests(TestCase):
         # A saved timezone change updates both halves of the generated schedule.
         self.river.timezone = "Pacific/Auckland"
         self.river.save()
-        content = AsteriskConfigRenderer().render_extensions(build_asterisk_configuration())
+        content = routing_without_call_metadata(AsteriskConfigRenderer().render_extensions(build_asterisk_configuration()))
         self.assertIn("*,*,Pacific/Auckland?frontporch-blackout", content)
         self.assertNotIn("*,*,America/New_York?frontporch-blackout", content)
 

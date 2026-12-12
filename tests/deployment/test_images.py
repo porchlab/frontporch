@@ -11,9 +11,11 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @unittest.skipUnless(shutil.which("docker"), "Docker Compose CLI required")
 class ComposeTests(unittest.TestCase):
-    def config(self, registry=False, environment=None, vpn=False, enrollment=False):
+    def config(self, registry=False, environment=None, vpn=False, enrollment=False, call_log=False):
         arguments = ["docker", "compose", "--env-file", str(ROOT / ".env.example"),
                      "-f", str(ROOT / "compose.yaml"), "-f", str(ROOT / "compose.public.yaml")]
+        if call_log:
+            arguments += ["-f", str(ROOT / "compose.call-log.yaml")]
         if vpn:
             arguments += ["-f", str(ROOT / "compose.wireguard.yaml")]
         if enrollment:
@@ -22,6 +24,8 @@ class ComposeTests(unittest.TestCase):
             arguments += ["-f", str(ROOT / "compose.registry.yaml")]
             if vpn:
                 arguments += ["-f", str(ROOT / "compose.wireguard.registry.yaml")]
+        if registry and call_log:
+            arguments += ["-f", str(ROOT / "compose.call-log.registry.yaml")]
         if registry and enrollment:
             arguments += ["-f", str(ROOT / "compose.provisioning.registry.yaml")]
         if vpn:
@@ -143,3 +147,26 @@ class ComposeTests(unittest.TestCase):
         self.assertEqual(services["phone-provisioner"]["healthcheck"]["test"],
                          ["CMD", "python", "-m", "frontporch.provisioning_storage"])
         self.assertIn("prepare_phone_provisioning_storage", str(services["web"]["command"]))
+
+
+    def test_call_log_worker_is_private_and_uses_the_release_image(self):
+        environment = {**os.environ,
+                       "FRONTPORCH_WEB_IMAGE": "ghcr.io/porchlab/frontporch@sha256:" + "c" * 64,
+                       "FRONTPORCH_ASTERISK_IMAGE": "ghcr.io/porchlab/frontporch-asterisk@sha256:" + "d" * 64}
+        result = self.config(registry=True, call_log=True, environment=environment)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        services = json.loads(result.stdout)["services"]
+        worker = services["call-log"]
+        self.assertEqual(worker["image"], environment["FRONTPORCH_WEB_IMAGE"])
+        self.assertNotIn("build", worker)
+        self.assertEqual(worker["user"], "1000:999")
+        self.assertEqual(worker["cap_drop"], ["ALL"])
+        self.assertNotIn("ports", worker)
+        self.assertNotIn("network_mode", worker)
+        self.assertNotIn("ASTERISK_AMI_PASSWORD", worker["environment"])
+        self.assertEqual(len(worker["volumes"]), 1)
+        self.assertEqual(worker["volumes"][0]["target"], "/call-events")
+        for service in ("web", "portal", "call-log"):
+            self.assertEqual(services[service]["environment"]["CALL_LOG_RETENTION_DAYS"], "90")
+        for service in ("web", "portal"):
+            self.assertFalse(any("cel-custom" in volume["source"] for volume in services[service]["volumes"]))

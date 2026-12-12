@@ -119,3 +119,29 @@ test('each child has one shared shortcut link even with multiple phones or none'
   }
   assert(result.empty.includes('href="#family/shortcuts/jordan"'));
 });
+
+test('call log filters fictional history and hides blocked caller details', () => {
+  const {run, listeners} = ui();
+  assert.match(run('callLogPage()'), /Grandma June/);
+  assert.match(run('callLogPage()'), /2:05/);
+  run(`state.callHistory.find(call => call.outcome === 'blocked').counterpart = 'hidden-caller-number';`);
+  const form = {dataset:{form:'call-log'}, closest() {return this;}, values:{outcome:'blocked'}};
+  listeners.submit({target:form, preventDefault() {}});
+  const html = run('callLogPage()');
+  assert.match(html, /Caller details hidden/);
+  assert(!html.includes('hidden-caller-number'));
+  assert(!html.includes('Grandma June'));
+  run('state.guardians[0].active = false');
+  assert.match(run('callLogPage()'), /No calls to show/);
+});
+
+test('call history preserves labels after phone removal and excludes unrelated or expired records', () => {
+  const {run} = ui();
+  run(`state.children[0].devices=[]; state.callHistory.push({...state.callHistory[0], id:'foreign', familyId:'river', counterpart:'Foreign secret'}); state.callHistory.push({...state.callHistory[0], id:'old', startedAt:'2000-01-01T00:00:00Z', counterpart:'Expired secret'});`);
+  const html = run('callLogPage()');
+  assert.match(html, /Bedroom phone/);
+  assert(!html.includes('Foreign secret'));
+  assert(!html.includes('Expired secret'));
+  run(`callFilters={start:'2026-12-02', end:'2026-12-01'}`);
+  assert.match(run('callLogPage()'), /Choose an end date/);
+});

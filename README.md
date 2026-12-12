@@ -80,6 +80,11 @@ read-only outside this family deletion flow, and Django Admin logs the family
 deletion. Permissions for other related records still apply; protected references,
 such as assigned phones, must be resolved before a family can be deleted.
 
+Parents can review family calls under **Call log**, including hidden-caller blocked
+attempts, with 90-day history and filters for phone, dates, direction and outcome.
+See the [call log deployment and recovery guide](docs/operations/call-log.md) to
+enable automatic capture.
+
 ## Safety Model
 
 FrontPorch should default to deny.

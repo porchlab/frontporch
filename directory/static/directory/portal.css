@@ -254,3 +254,16 @@
 .setup-instructions li { margin: 1rem 0; line-height: 1.65; }
 [data-phone-progress] details { margin: 1.25rem 0; }
 [data-phone-progress] summary { cursor: pointer; font-weight: 700; }
+
+/* Call history shares the portal's panels and form controls. */
+.call-log-filters { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:16px; margin:24px 0; }
+.call-log-filters .inline-actions { grid-column:1/-1; }
+.call-log-filters input,.call-log-filters select { width:100%; min-width:0; }
+.call-log-filters label { display:block; margin-bottom:6px; }
+.call-log-list { display:grid; gap:16px; margin:24px 0; }
+.call-log-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; gap:20px; overflow-wrap:anywhere; }
+.call-log-row h2 { font-size:18px; margin:0 0 8px; }
+.call-log-row p { color:var(--muted); font-size:14px; margin:8px 0 0; }
+.call-log-phones { list-style:none; padding:0; margin:0; font-size:14px; }
+.call-log-phones li + li { margin-top:8px; }
+@media(max-width:760px) { .call-log-row { grid-template-columns:1fr; gap:12px; } }

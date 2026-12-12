@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from frontporch.vpn_config import private_address
 
+from directory.asterisk.call_history import call_event, blocked_setup, blocked_family_event
 from directory.asterisk.menus import external_caller_menu_shortcuts
 from directory.asterisk.tts import (
     MENU_EXTENSION_TEXT,
@@ -47,6 +48,7 @@ class AsteriskConfigRenderer:
         return "\n".join(lines).rstrip() + "\n"
 
     def render_extensions(self, configuration):
+        self.call_contact_names = configuration.call_contact_names
         rules_by_context = {}
         for rule in configuration.dialplan_rules:
             rules_by_context.setdefault(rule.source_endpoint.context_name, []).append(rule)
@@ -125,15 +127,14 @@ class AsteriskConfigRenderer:
                         f"exten => {rule.dialed_extension},1,",
                         source_endpoint=rule.source_endpoint,
                         dial_target=f"PJSIP/{rule.outbound_number}@voipms-endpoint",
+                        external_number=rule.normalized_number,
                         outbound_caller_id=configuration.outbound_caller_id,
                     )
                 )
-            lines.extend(
-                [
-                    "exten => _X!,1,Hangup(21)",
-                    "",
-                ]
-            )
+            blocked_apps = call_event(endpoint, blocked=True) + ["Hangup(21)"]
+            lines.append(f"exten => _X!,1,{blocked_apps[0]}")
+            lines.extend(f" same => n,{app}" for app in blocked_apps[1:])
+            lines.append("")
 
         lines.extend(self._render_blackout_context())
         if configuration.outbound_caller_id:
@@ -173,6 +174,7 @@ class AsteriskConfigRenderer:
             target_endpoint=target_endpoint,
             target_endpoints=target_endpoints,
             dial_target=dial_target,
+            external_number=rule.normalized_number if rule.is_external else "",
             outbound_caller_id=caller_id,
         )
 
@@ -185,6 +187,7 @@ class AsteriskConfigRenderer:
         dial_target=None,
         outbound_caller_id="",
         generate_ringback=False,
+        external_number="",
     ):
         if target_endpoints:
             target_endpoint = target_endpoints[0]
@@ -213,7 +216,10 @@ class AsteriskConfigRenderer:
 
         dial_options = f",{dial_options}" if dial_options else ""
         applications = (
-            blackout_checks
+            blocked_setup(source_endpoint, target_endpoints or ((target_endpoint,) if target_endpoint else ()))
+            + blackout_checks
+            + call_event(source_endpoint, target_endpoints or ((target_endpoint,) if target_endpoint else ()),
+                         external_number=external_number, contact_names=self.call_contact_names)
             + outbound_setup
             + [
                 f"Dial({dial_target},30{dial_options})",
@@ -276,6 +282,11 @@ class AsteriskConfigRenderer:
         return [
             "[frontporch-blackout]",
             "exten => s,1,NoOp(Rejecting call during child blackout period)",
+            " same => n,Set(FRONTPORCH_BLOCKED_INDEX=1)",
+            " same => n,While($[${FRONTPORCH_BLOCKED_INDEX} <= 0${FRONTPORCH_BLOCKED_COUNT}])",
+            " same => n,CELGenUserEvent(FRONTPORCH_CALL,${FRONTPORCH_BLOCKED_${FRONTPORCH_BLOCKED_INDEX}})",
+            " same => n,Set(FRONTPORCH_BLOCKED_INDEX=$[${FRONTPORCH_BLOCKED_INDEX} + 1])",
+            " same => n,EndWhile() ; call-log metadata",
             " same => n,Hangup(21)",
             "",
         ]
@@ -298,10 +309,12 @@ class AsteriskConfigRenderer:
                 f"NoOp(Joining FrontPorch conference {conference.name})"
             ),
         ]
+        lines.extend(f" same => n,{app}" for app in blocked_setup(source_endpoint))
         lines.extend(
             f" same => n,{application}"
             for application in self._call_blackout_checks(source_endpoint, None)
         )
+        lines.extend(f" same => n,{app}" for app in call_event(source_endpoint, conference=conference.name))
         lines.extend(
             [
                 f" same => n,Set(FRONTPORCH_CONFERENCE_ID={conference.conference_group_id})",
@@ -373,6 +386,7 @@ class AsteriskConfigRenderer:
                         ),
                     ]
                 )
+                lines.extend(f" same => n,{app}" for app in blocked_setup(targets=member.endpoints))
                 lines.extend(
                     f" same => n,{application}"
                     for application in self._call_blackout_checks(None, target)
@@ -385,6 +399,7 @@ class AsteriskConfigRenderer:
                         " same => n,Set(CALLERID(num)="
                         f"{configuration.outbound_caller_id})"
                     )
+                lines.extend(f" same => n,{app}" for app in call_event(targets=member.endpoints, conference=conference.name))
                 dial_targets = "&".join(
                     endpoint.dial_target for endpoint in member.endpoints
                 )
@@ -599,6 +614,7 @@ class AsteriskConfigRenderer:
                             targets,
                             configuration.outbound_caller_id,
                             generate_ringback=True,
+                            source_endpoint=caller_endpoint,
                         )
                     )
                 else:
@@ -650,6 +666,7 @@ class AsteriskConfigRenderer:
                             label,
                             targets,
                             configuration.outbound_caller_id,
+                            external_number=caller_number,
                         )
                     )
                 else:
@@ -669,6 +686,8 @@ class AsteriskConfigRenderer:
                             f'"{caller_id}"]?{destination})'
                         )
                     )
+            if public_number.family_id:
+                lines.extend(f" same => n,{app}" for app in blocked_family_event(public_number.family_id))
             lines.extend(
                 [
                     (
@@ -748,6 +767,8 @@ class AsteriskConfigRenderer:
                             configuration.outbound_caller_id,
                         ),
                         generate_ringback=True,
+                        source_endpoint=caller_endpoint,
+                        external_number=caller_number if caller_endpoint is None else "",
                     )
                 )
             for extension, target_rules in target_groups.items():
@@ -761,6 +782,8 @@ class AsteriskConfigRenderer:
                             configuration.outbound_caller_id,
                         ),
                         generate_ringback=True,
+                        source_endpoint=caller_endpoint,
+                        external_number=caller_number if caller_endpoint is None else "",
                     )
                 )
             if caller_endpoint is not None:
@@ -825,9 +848,13 @@ class AsteriskConfigRenderer:
         target_endpoints,
         outbound_caller_id="",
         generate_ringback=False,
+        source_endpoint=None,
+        external_number="",
     ):
         return self._render_call_lines(
             f" same => n({label}),",
+            source_endpoint=source_endpoint,
+            external_number=external_number,
             target_endpoints=target_endpoints,
             outbound_caller_id=self._outbound_caller_id_for_target(
                 target_endpoints[0],

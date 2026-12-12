@@ -1,11 +1,13 @@
 from django.urls import path
 
+from . import call_log_views
 from . import views, portal, guardians, family_invitations, groups, phone_setup
 
 
 app_name = "directory"
 
 urlpatterns = [
+    path("calls/", call_log_views.call_log, name="call_log"),
     path("phones/setup/", phone_setup.index, name="phone_setup"),
     path("phones/setup/new/", phone_setup.register, name="phone_setup_register"),
     path("phones/setup/<uuid:enrollment_id>/", phone_setup.detail, name="phone_setup_detail"),

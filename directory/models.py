@@ -1890,3 +1890,69 @@ class PhoneEnrollmentOperation(TimeStampedModel):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["enrollment", "kind"], name="one_enrollment_operation")]
+
+
+class CallLogEntry(models.Model):
+    """One conversation view per family; labels describe the time of the call."""
+
+    class Outcome(models.TextChoices):
+        ANSWERED = "answered", "Answered"
+        UNANSWERED = "unanswered", "Missed / unanswered"
+        BUSY = "busy", "Busy"
+        FAILED = "failed", "Failed"
+        BLOCKED = "blocked", "Blocked"
+        INCOMPLETE = "incomplete", "Incomplete information"
+
+    family = models.ForeignKey(Family, on_delete=models.CASCADE, related_name="call_log")
+    call_key = models.CharField(max_length=64)
+    started_at = models.DateTimeField(db_index=True)
+    ended_at = models.DateTimeField(null=True)
+    counterpart = models.CharField(max_length=500)
+    kind = models.CharField(max_length=16, default="call")
+    outcome = models.CharField(max_length=16, choices=Outcome.choices, default=Outcome.INCOMPLETE)
+    duration_seconds = models.PositiveIntegerField(null=True)
+
+    class Meta:
+        ordering = ["-started_at", "-id"]
+        constraints = [models.UniqueConstraint(fields=["family", "call_key"], name="unique_family_call")]
+        indexes = [models.Index(fields=["family", "-started_at"], name="family_call_date")]
+
+    @property
+    def duration_display(self):
+        if self.duration_seconds is None:
+            return "—"
+        minutes, seconds = divmod(self.duration_seconds, 60)
+        return f"{minutes}:{seconds:02d}"
+
+
+class CallLogPhone(models.Model):
+    entry = models.ForeignKey(CallLogEntry, on_delete=models.CASCADE, related_name="phones")
+    # Deliberately not a Device FK: deletion/reassignment must not rewrite history.
+    device_key = models.CharField(max_length=64)
+    name = models.CharField(max_length=200)
+    person = models.CharField(max_length=500)
+    direction = models.CharField(max_length=8, choices=[("incoming", "Incoming"), ("outgoing", "Outgoing")])
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["entry", "device_key", "direction"], name="unique_call_phone_direction")]
+
+
+class CallLogEvent(models.Model):
+    """Minimal correlation data; no caller names, numbers, SIP identities or audio."""
+
+    fingerprint = models.CharField(max_length=64, unique=True)
+    call_key = models.CharField(max_length=64, db_index=True)
+    occurred_at = models.DateTimeField(db_index=True)
+    kind = models.CharField(max_length=32)
+    details = models.JSONField(default=dict)
+
+
+class CallLogCursor(models.Model):
+    file_key = models.CharField(max_length=64, unique=True)
+    offset = models.PositiveBigIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class CallLogWorker(models.Model):
+    name = models.CharField(max_length=64, unique=True)
+    last_success = models.DateTimeField(null=True)
